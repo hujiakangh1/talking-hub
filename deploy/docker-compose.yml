@@ -5,6 +5,13 @@
 #   docker compose up -d --build
 #
 # Only Caddy is published to the internet (ports 80/443).
+# The backup service dumps PostgreSQL into ./backups every day (see backup.sh).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
 
 services:
   app:
@@ -29,10 +36,13 @@ services:
       - BATCH_UPDATE_ENABLED=true
       - NODE_NAME=talking-hub-1
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - internal
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -o '\"success\":\\s*true' || exit 1"]
       interval: 30s
@@ -50,13 +60,27 @@ services:
       - ./data/postgres:/var/lib/postgresql/data
     networks:
       - internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U talkinghub -d talkinghub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7.4
     restart: always
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
     networks:
       - internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   caddy:
     image: caddy:2.8
@@ -73,6 +97,31 @@ services:
       - app
     networks:
       - internal
+    logging: *default-logging
+
+  backup:
+    image: postgres:15
+    restart: always
+    entrypoint: ["bash", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: talkinghub
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: talkinghub
+      TZ: Asia/Singapore
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      LOG_KEEP_DAYS: ${LOG_KEEP_DAYS:-30}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - ./data/logs:/app-logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    logging: *default-logging
 
 networks:
   internal:
