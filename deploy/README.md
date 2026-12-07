@@ -41,6 +41,7 @@ chmod 600 .env
 - `DOMAIN` 填你的域名；三个密码分别用下面的命令各生成一个。
 - 各家 API Key（DeepSeek、OpenAI、Anthropic、Gemini）有哪个填哪个，第 6 步会自动建渠道。
 - 新用户赠送额度、充值金额档位、Stripe 密钥可以现在填，也可以以后填好再重新运行第 6 步。
+- 公开注册前要填好发信（`SMTP_*`）、防滥用（`EMAIL_VERIFICATION`、`TURNSTILE_*`、`RATE_LIMIT_PER_MINUTE`）和告警邮箱（`ALERT_EMAIL`），见下面“公开注册”和“监控告警”两节。
 
 ```bash
 openssl rand -hex 24
@@ -69,7 +70,9 @@ docker compose up -d --build
 3. 为 `.env` 里填了 Key 的每家厂商建一个渠道，上架这个 Key 能用、且有内置价格的全部模型；没有内置价格的模型会列出来，不上架；
 4. 设置新用户赠送额度和充值金额档位（填了才设）；
 5. 配置 Stripe（填了才设）；
-6. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）。
+6. 配置发信、注册邮箱验证、Turnstile 人机验证和请求频率限制（填了才设）；
+7. 开启渠道自动禁用与自动恢复，把渠道通知发到 `ALERT_EMAIL`；
+8. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）。
 
 重复运行是安全的：设置会重新写一遍，同名渠道已存在就跳过，不会改它的 Key。
 
@@ -82,6 +85,50 @@ docker compose up -d --build
    3. Secret Key 填到 `STRIPE_API_SECRET`，重新运行 `./bootstrap.py`。
    4. 在管理后台的支付设置里确认合规声明。不确认的话充值入口不会对用户显示。这一步只能由管理员在后台操作。
    5. 先用 Stripe 测试模式（`sk_test_...`）充一笔，确认额度到账，再换成正式密钥。
+
+## 公开注册
+
+新用户有赠送额度时，不加防护就会有人用脚本批量注册来领额度。公开注册前在 `.env` 里设置以下几项，然后重新运行 `./bootstrap.py`：
+
+1. **发信**：填 `SMTP_SERVER`、`SMTP_PORT`、`SMTP_ACCOUNT`、`SMTP_PASSWORD`、`SMTP_FROM`。可以用企业邮箱，或 Amazon SES、Resend 等发信服务的 SMTP 接口。
+2. **注册邮箱验证**：`EMAIL_VERIFICATION=true`，注册时要输入邮件里的验证码。脚本发现没配发信时会拒绝开启，否则没人能注册。
+3. **人机验证**：在 Cloudflare 后台 Turnstile 里添加站点（域名填你的域名），把 Site Key 和 Secret Key 填到 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`。登录、注册、发送验证码时都会要求通过验证。
+4. **频率限制**：`RATE_LIMIT_PER_MINUTE=60` 表示每个用户每分钟最多 60 次模型请求（失败的也算）。
+5. **邮箱别名**：`EMAIL_ALIAS_RESTRICTION=true` 会拒绝 `@` 前带 `+` 或 `.` 的邮箱，能挡住一个邮箱注册多个账号，但 `first.last@` 这样的正常邮箱也会被拒，默认不开。
+
+新用户有赠送额度、却既没开邮箱验证也没开 Turnstile 时，脚本会给出提醒。
+
+### 开启 Turnstile 之后再运行脚本
+
+开启 Turnstile 后，用密码登录要先通过人机验证，脚本就无法再用密码登录，需要改用访问令牌：
+
+1. 在管理后台左侧菜单打开 **安全** → **访问令牌**，新建一个令牌，勾选以下权限：**个人资料**（查看、编辑）、**系统设置**（查看、编辑）、**渠道管理**（读取渠道、编辑敏感渠道设置）。
+2. 运行脚本时带上令牌（不要写进 `.env`）：
+
+```bash
+ADMIN_ACCESS_TOKEN=nap_xxx ./bootstrap.py
+```
+
+令牌默认 30 天过期，用完可以在同一页面删除。
+
+## 监控告警
+
+告警有两路，都发到 `ALERT_EMAIL`：
+
+- **网关内部**：`bootstrap.py` 打开渠道自动禁用。上游 Key 失效或余额用完、请求持续失败时，网关会自动禁用该渠道并发邮件通知；之后每 10 分钟只重新测试被自动禁用的渠道，测试通过就自动恢复并再发一封通知。正常的渠道不会被测试，所以不产生额外费用。
+- **服务器**：`monitor.py` 每 5 分钟运行一次 `status.sh`。容器异常、HTTPS 不通、超过一天没有备份、磁盘超过 `DISK_ALERT_PERCENT` 时发告警邮件；问题持续期间每 `ALERT_REPEAT_HOURS` 小时重发一次，恢复后再发一封。邮件直接从服务器用 `.env` 里的 SMTP 发出，网关挂了也能收到。
+
+先发一封测试邮件，确认能收到：
+
+```bash
+./monitor.py --test
+```
+
+然后在 `deploy` 目录下运行下面的命令，添加定时任务：
+
+```bash
+echo "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hub-monitor.log 2>&1" | sudo tee /etc/cron.d/talking-hub
+```
 
 ## 日常运维
 

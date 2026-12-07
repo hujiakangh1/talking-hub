@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-DOMAIN=$(sed -n 's/^DOMAIN=//p' .env 2>/dev/null | tr -d '"'"'"'')
+DOMAIN="${DOMAIN:-$(sed -n 's/^DOMAIN=//p' .env 2>/dev/null | tr -d '"'"'"'')}"
 problems=0
 
 echo "== Containers"
@@ -46,5 +46,10 @@ echo
 echo "== Disk"
 df -h . | tail -n 1
 du -sh data/* backups 2>/dev/null
+used=$(df --output=pcent . | tail -n 1 | tr -dc '0-9')
+if [ "$used" -ge "${DISK_ALERT_PERCENT:-85}" ]; then
+  echo "!! the disk is ${used}% full"
+  problems=1
+fi
 
 exit "$problems"

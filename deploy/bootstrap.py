@@ -4,7 +4,10 @@
     ./bootstrap.py
 
 Every setting comes from the environment or, when not set there, from the
-.env file next to this script (see .env.example). Safe to run again: options
+.env file next to this script (see .env.example). The script signs in with
+ADMIN_USER and ADMIN_PASSWORD, or with ADMIN_ACCESS_TOKEN when that is set;
+once Turnstile is on, password sign-in needs a human check, so later runs
+need the access token. Safe to run again: options
 are written again, channels that already exist (same name) are left alone.
 
 Steps:
@@ -13,7 +16,9 @@ Steps:
   3. one channel per provider key given (DeepSeek, OpenAI, Anthropic, Gemini)
   4. new-user credit and top-up amounts, if given
   5. Stripe, if its keys are given
-  6. report every listed model that has no price, because those cannot be called
+  6. email (SMTP), email verification, Turnstile and the request rate limit, if given
+  7. channel auto-disable and recovery; channel notices to ALERT_EMAIL, if given
+  8. report every listed model that has no price, because those cannot be called
 """
 
 import getpass
@@ -55,6 +60,16 @@ def env(name, default=""):
     return os.environ.get(name, "").strip() or default
 
 
+def env_flag(name):
+    """True or False when the variable says so; None when it is empty (leave the setting as it is)."""
+    value = env(name).lower()
+    if not value:
+        return None
+    if value not in ("true", "false"):
+        fail(f"{name} must be true or false")
+    return value == "true"
+
+
 def fail(message):
     print(f"ERROR: {message}", file=sys.stderr)
     sys.exit(1)
@@ -87,7 +102,7 @@ class Api:
 
     def set_option(self, key, value):
         self.ok("PUT", "/api/option/", {"key": key, "value": value})
-        shown = "***" if key.endswith(("Secret", "Key")) else value
+        shown = "***" if key.endswith(("Secret", "Key", "Token")) else value
         print(f"  set {key} = {shown}")
 
 
@@ -106,7 +121,7 @@ def login(api, user, password):
     data = result.get("data") or {}
     if not result.get("success") or not data.get("access_token"):
         reason = "two-factor authentication is on for this account" if data.get("require_2fa") else result.get("message")
-        fail(f"login failed: {reason}")
+        fail(f"login failed: {reason}. Sign in with ADMIN_ACCESS_TOKEN instead (see README).")
     api.headers["Authorization"] = f"Bearer {data['access_token']}"
     api.headers["New-Api-User"] = str(data.get("id", 1))
 
@@ -182,6 +197,90 @@ def configure_payment(api, options):
         print("  !! Payments stay hidden until an admin confirms the compliance terms in the console's payment settings.")
 
 
+def configure_registration(api, options):
+    smtp_server = env("SMTP_SERVER")
+    if smtp_server:
+        port = env("SMTP_PORT", "465")
+        account = env("SMTP_ACCOUNT")
+        api.set_option("EmailProvider", "smtp")
+        api.set_option("SMTPServer", smtp_server)
+        api.set_option("SMTPPort", port)
+        api.set_option("SMTPAccount", account)
+        api.set_option("SMTPFrom", env("SMTP_FROM", account))
+        api.set_option("SMTPToken", env("SMTP_PASSWORD"))
+        # 465 is implicit TLS, 587 upgrades with STARTTLS (common/email.go).
+        api.set_option("SMTPSSLEnabled", str(port == "465").lower())
+        api.set_option("SMTPStartTLSEnabled", str(port == "587").lower())
+    smtp_ready = bool(smtp_server or options.get("SMTPServer"))
+
+    verification = env_flag("EMAIL_VERIFICATION")
+    if verification and not smtp_ready:
+        print("  !! Email verification not turned on: it needs SMTP_SERVER, or nobody could register.")
+        verification = None
+    if verification is not None:
+        api.set_option("EmailVerificationEnabled", str(verification).lower())
+    alias_restriction = env_flag("EMAIL_ALIAS_RESTRICTION")
+    if alias_restriction is not None:
+        api.set_option("EmailAliasRestrictionEnabled", str(alias_restriction).lower())
+
+    site_key, secret_key = env("TURNSTILE_SITE_KEY"), env("TURNSTILE_SECRET_KEY")
+    if bool(site_key) != bool(secret_key):
+        fail("set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY, or neither")
+    if site_key:
+        api.set_option("TurnstileSiteKey", site_key)
+        api.set_option("TurnstileSecretKey", secret_key)
+        api.set_option("TurnstileCheckEnabled", "true")
+        if not env("ADMIN_ACCESS_TOKEN"):
+            print("  Turnstile is on: password sign-in now needs a human check, so run this script"
+                  " with ADMIN_ACCESS_TOKEN from now on (see README).")
+
+    per_minute = env("RATE_LIMIT_PER_MINUTE")
+    if per_minute == "0":
+        api.set_option("ModelRequestRateLimitEnabled", "false")
+    elif per_minute:
+        if not per_minute.isdigit():
+            fail("RATE_LIMIT_PER_MINUTE must be a whole number")
+        # Per user: at most N model requests a minute, failed ones included.
+        api.set_option("ModelRequestRateLimitDurationMinutes", "1")
+        api.set_option("ModelRequestRateLimitCount", per_minute)
+        api.set_option("ModelRequestRateLimitSuccessCount", per_minute)
+        api.set_option("ModelRequestRateLimitEnabled", "true")
+
+    options = {o["key"]: o["value"] for o in api.ok("GET", "/api/option/")}
+    if (options.get("RegisterEnabled") == "true" and int(options.get("QuotaForNewUser") or 0) > 0
+            and options.get("EmailVerificationEnabled") != "true" and options.get("TurnstileCheckEnabled") != "true"):
+        print("  !! New accounts get free credit, but registration has neither email verification nor Turnstile:"
+              " scripts can register accounts in bulk to collect it.")
+
+
+def configure_alerts(api, options):
+    # Disable a channel whose upstream keeps failing, and re-test the disabled
+    # ones every 10 minutes so they come back on their own. Only auto-disabled
+    # channels are tested, so healthy channels cost no test requests.
+    api.set_option("AutomaticDisableChannelEnabled", "true")
+    api.set_option("AutomaticEnableChannelEnabled", "true")
+    api.set_option("monitor_setting.channel_test_mode", "passive_recovery")
+    api.set_option("monitor_setting.auto_test_channel_minutes", "10")
+    api.set_option("monitor_setting.auto_test_channel_enabled", "true")
+
+    alert_email = env("ALERT_EMAIL")
+    if not alert_email:
+        return
+    current = json.loads(api.ok("GET", "/api/user/self").get("setting") or "{}")
+    # The settings form replaces these fields too, so send their saved values back.
+    api.ok("PUT", "/api/user/setting", {
+        "notify_type": "email",
+        "notification_email": alert_email,
+        "channel_notify_enabled": True,
+        "quota_warning_threshold": current.get("quota_warning_threshold", 0),
+        "accept_unset_model_ratio_model": current.get("accept_unset_model_ratio_model", False),
+        "record_ip_log": current.get("record_ip_log", False),
+    })
+    print(f"  channel notices for the admin go to {alert_email}")
+    if not (env("SMTP_SERVER") or options.get("SMTPServer")):
+        print("  !! No SMTP server is set, so the gateway cannot send these emails.")
+
+
 def report_unpriced_models(api, options):
     ratios = json.loads(options.get("ModelRatio") or "{}")
     unpriced = sorted(
@@ -202,12 +301,15 @@ def main():
     base_url = env("BASE_URL") or (f"https://{env('DOMAIN')}" if env("DOMAIN") else "")
     if not base_url:
         fail("set BASE_URL (or DOMAIN in .env), e.g. BASE_URL=https://api.example.com")
-    user = env("ADMIN_USER", "admin")
-    password = env("ADMIN_PASSWORD") or getpass.getpass(f"Admin password for {user}: ")
-
     api = Api(base_url)
-    setup_admin(api, user, password)
-    login(api, user, password)
+    access_token = env("ADMIN_ACCESS_TOKEN")
+    if access_token:
+        api.headers["Authorization"] = f"Bearer {access_token}"
+    else:
+        user = env("ADMIN_USER", "admin")
+        password = env("ADMIN_PASSWORD") or getpass.getpass(f"Admin password for {user}: ")
+        setup_admin(api, user, password)
+        login(api, user, password)
 
     print("Site settings")
     markup = float(env("MARKUP_RATIO", "1.2"))
@@ -221,6 +323,10 @@ def main():
     add_channels(api, options)
     print("Payment")
     configure_payment(api, options)
+    print("Registration")
+    configure_registration(api, options)
+    print("Alerts")
+    configure_alerts(api, options)
     print("Prices")
     report_unpriced_models(api, options)
     print("Done.")
