@@ -1,16 +1,37 @@
 #!/usr/bin/env bash
-# One-screen health report: containers, public HTTPS endpoint, latest backup, disk.
+# One-screen health report: containers, public HTTPS endpoint, backups
+# (latest dump, weekly restore test, off-site copy), disk.
 #
 #   ./status.sh
 set -uo pipefail
 cd "$(dirname "$0")"
 
 DOMAIN="${DOMAIN:-$(sed -n 's/^DOMAIN=//p' .env 2>/dev/null | tr -d '"'"'"'')}"
+COMPOSE_PROFILES="${COMPOSE_PROFILES:-$(sed -n 's/^COMPOSE_PROFILES=//p' .env 2>/dev/null)}"
 problems=0
+services="app postgres redis caddy backup"
+offsite=0
+case ",${COMPOSE_PROFILES}," in *,offsite,*) offsite=1; services="$services offsite" ;; esac
+
+# Reads a status file written by backup.sh or offsite.sh: "ok|fail <epoch> ...".
+# Prints a problem when it failed or is older than $2 hours.
+check_marker() {
+  local file="$1" max_hours="$2" label="$3" result when rest age
+  read -r result when rest < "$file"
+  age=$(( ($(date +%s) - when) / 3600 ))
+  echo "${label}: ${result} ${age}h ago ${rest}"
+  if [ "$result" != "ok" ]; then
+    echo "!! ${label} failed"
+    problems=1
+  elif [ "$age" -gt "$max_hours" ]; then
+    echo "!! ${label} has not succeeded for ${age}h"
+    problems=1
+  fi
+}
 
 echo "== Containers"
 docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
-for service in app postgres redis caddy backup; do
+for service in $services; do
   state=$(docker compose ps --format '{{.State}} {{.Health}}' "$service" 2>/dev/null)
   case "$state" in
     "running healthy" | "running ") ;;
@@ -38,6 +59,20 @@ else
   echo "${latest} ($(du -h "$latest" | cut -f1), ${age_hours}h ago)"
   if [ "$age_hours" -gt 26 ]; then
     echo "!! the latest backup is older than a day"
+    problems=1
+  fi
+fi
+
+if [ -f backups/.restore-test ]; then
+  check_marker backups/.restore-test $((8 * 24)) "restore test"
+else
+  echo "restore test: not run yet (weekly, or: docker compose run --rm backup restore-test)"
+fi
+if [ "$offsite" = 1 ]; then
+  if [ -f backups/.offsite-status ]; then
+    check_marker backups/.offsite-status 26 "off-site copy"
+  else
+    echo "!! off-site copy has not run yet"
     problems=1
   fi
 fi

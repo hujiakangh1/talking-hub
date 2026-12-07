@@ -18,13 +18,17 @@ Steps:
   5. Stripe, if its keys are given
   6. email (SMTP), email verification, Turnstile and the request rate limit, if given
   7. channel auto-disable and recovery; channel notices to ALERT_EMAIL, if given
-  8. report every listed model that has no price, because those cannot be called
+  8. invitation rewards, if given
+  9. the pages in content/ (about, footer, user agreement, privacy policy, home)
+ 10. report every listed model that has no price, because those cannot be called
 """
 
 import getpass
 import json
 import os
+import re
 import sys
+from datetime import date
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -37,6 +41,16 @@ PROVIDERS = [
     ("OpenAI", 1, "OPENAI"),
     ("Anthropic", 14, "ANTHROPIC"),
     ("Gemini", 24, "GEMINI"),
+]
+
+# content/<file> -> option it is written to. A missing file leaves the option
+# alone; an empty file clears it, which brings back the built-in page.
+CONTENT_FILES = [
+    ("home.md", "HomePageContent"),
+    ("about.md", "About"),
+    ("footer.html", "Footer"),
+    ("user-agreement.md", "legal.user_agreement"),
+    ("privacy-policy.md", "legal.privacy_policy"),
 ]
 
 # A model with neither a price nor a ratio is reported with this placeholder
@@ -281,6 +295,52 @@ def configure_alerts(api, options):
         print("  !! No SMTP server is set, so the gateway cannot send these emails.")
 
 
+def configure_invitations(api, options):
+    inviter, invitee = env("INVITER_CREDIT_USD"), env("INVITEE_CREDIT_USD")
+    if not (inviter or invitee):
+        return
+    quota_per_unit = float(options.get("QuotaPerUnit") or 500000)
+    for key, usd in (("QuotaForInviter", inviter), ("QuotaForInvitee", invitee)):
+        if not usd:
+            continue
+        value = str(round(float(usd) * quota_per_unit))
+        result = api.call("PUT", "/api/option/", {"key": key, "value": value})
+        if not result.get("success"):
+            print(f"  !! {key} not set: {result.get('message')}")
+            continue
+        print(f"  set {key} = {value}")
+    # The gateway credits both sides as soon as the invited account is created.
+    current = {o["key"]: o["value"] for o in api.ok("GET", "/api/option/")}
+    if current.get("EmailVerificationEnabled") != "true" or current.get("TurnstileCheckEnabled") != "true":
+        print("  !! Invitation rewards are paid at sign-up: without email verification and Turnstile,"
+              " one person can invite their own fake accounts to collect them.")
+
+
+def publish_content(api):
+    content_dir = Path(__file__).resolve().parent / "content"
+    values = {
+        "SITE_NAME": env("SITE_NAME", "Talking Hub"),
+        "DOMAIN": env("DOMAIN"),
+        "COMPANY_NAME": env("COMPANY_NAME"),
+        "CONTACT_EMAIL": env("CONTACT_EMAIL"),
+        "EFFECTIVE_DATE": env("EFFECTIVE_DATE", date.today().isoformat()),
+        "YEAR": str(date.today().year),
+    }
+    for file_name, option in CONTENT_FILES:
+        path = content_dir / file_name
+        if not path.exists():
+            continue
+        # HTML comments are notes for whoever edits the file, not for visitors.
+        text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.DOTALL).strip()
+        text = re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1)) or m.group(0), text)
+        left = sorted(set(re.findall(r"\{\{\w+\}\}", text)))
+        if left:
+            print(f"  !! content/{file_name} not published: fill in {', '.join(left)}")
+            continue
+        api.ok("PUT", "/api/option/", {"key": option, "value": text})
+        print(f"  published content/{file_name}" if text else f"  cleared {option} (built-in page)")
+
+
 def report_unpriced_models(api, options):
     ratios = json.loads(options.get("ModelRatio") or "{}")
     unpriced = sorted(
@@ -327,6 +387,10 @@ def main():
     configure_registration(api, options)
     print("Alerts")
     configure_alerts(api, options)
+    print("Invitations")
+    configure_invitations(api, options)
+    print("Pages")
+    publish_content(api)
     print("Prices")
     report_unpriced_models(api, options)
     print("Done.")
