@@ -258,3 +258,12 @@ docker compose run --rm offsite get talkinghub-2026-12-01_030000.sql.gz
 ```bash
 ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
 ```
+
+## 修改部署脚本后的检查
+
+改动 `deploy/` 的 PR 会自动运行 GitHub Actions 的 “Deploy scripts” 工作流：
+
+- **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）。
+- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果、`monitor.py` 发信。`status.sh`、`update.sh`、`restore.sh` 依赖 Docker，不在测试范围内。
+
+本地也可以运行，需要的环境写在 `ci/integration.sh` 开头。

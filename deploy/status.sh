@@ -4,7 +4,7 @@
 #
 #   ./status.sh
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 DOMAIN="${DOMAIN:-$(sed -n 's/^DOMAIN=//p' .env 2>/dev/null | tr -d '"'"'"'')}"
 COMPOSE_PROFILES="${COMPOSE_PROFILES:-$(sed -n 's/^COMPOSE_PROFILES=//p' .env 2>/dev/null)}"

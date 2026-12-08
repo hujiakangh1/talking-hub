@@ -1,0 +1,94 @@
+name: Deploy scripts
+
+# Checks deploy/ (Talking Hub production deployment) whenever it changes.
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/**'
+      - '.github/workflows/deploy-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint deploy scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: ShellCheck
+        run: shellcheck -S warning deploy/*.sh deploy/ci/*.sh
+
+      - name: Compile Python scripts
+        run: python3 -m py_compile deploy/*.py
+
+      - name: Validate compose file
+        working-directory: deploy
+        run: |
+          docker compose --env-file .env.example config --quiet
+          COMPOSE_PROFILES=offsite docker compose --env-file .env.example config --quiet
+
+  integration:
+    name: Deploy scripts against a real gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: talkinghub
+          POSTGRES_PASSWORD: talkinghub
+          POSTGRES_DB: talkinghub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U talkinghub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build the gateway
+        run: |
+          mkdir -p web/dist
+          touch web/dist/index.html
+          go build -o "$RUNNER_TEMP/new-api" .
+
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client rclone
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet aiosmtpd 'moto[server]'
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          sudo mkdir -p /backups /app-logs
+          sudo chown "$USER" /backups /app-logs
+
+      - name: Run deploy/ci/integration.sh
+        env:
+          NEWAPI_BIN: ${{ runner.temp }}/new-api
+        run: deploy/ci/integration.sh
