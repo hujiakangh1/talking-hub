@@ -81,12 +81,28 @@ jobs:
       - name: Install test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client rclone
+          sudo apt-get install -y --no-install-recommends rclone
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet aiosmtpd 'moto[server]'
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           sudo mkdir -p /backups /app-logs
           sudo chown "$USER" /backups /app-logs
+
+      # The runner's apt psql/pg_dump is newer than the PostgreSQL 15 server and
+      # writes dumps it cannot load. Use the tools from the production image
+      # (real docker by full path: integration.sh shadows docker with a shim).
+      - name: Use the PostgreSQL 15 client tools
+        run: |
+          docker pull --quiet postgres:15
+          mkdir -p "$RUNNER_TEMP/pgbin"
+          for tool in psql pg_dump; do
+            cat > "$RUNNER_TEMP/pgbin/$tool" <<EOF
+          #!/bin/sh
+          exec $(command -v docker) run --rm -i --network host -e PGHOST -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGOPTIONS postgres:15 $tool "\$@"
+          EOF
+            chmod +x "$RUNNER_TEMP/pgbin/$tool"
+          done
+          echo "$RUNNER_TEMP/pgbin" >> "$GITHUB_PATH"
 
       - name: Run deploy/ci/integration.sh
         env:
