@@ -72,7 +72,9 @@ docker compose up -d --build
 5. 配置 Stripe（填了才设）；
 6. 配置发信、注册邮箱验证、Turnstile 人机验证和请求频率限制（填了才设）；
 7. 开启渠道自动禁用与自动恢复，把渠道通知发到 `ALERT_EMAIL`；
-8. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）。
+8. 设置邀请奖励（填了才设）；
+9. 发布 `content/` 里的页面（见“站点页面”）；
+10. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）。
 
 重复运行是安全的：设置会重新写一遍，同名渠道已存在就跳过，不会改它的 Key。
 
@@ -111,6 +113,36 @@ ADMIN_ACCESS_TOKEN=nap_xxx ./bootstrap.py
 
 令牌默认 30 天过期，用完可以在同一页面删除。
 
+## 站点页面
+
+关于页、页脚、用户协议、隐私政策和首页的内容放在 `deploy/content/` 下，运行 `./bootstrap.py` 时发布：
+
+| 文件 | 页面 |
+| --- | --- |
+| `about.md` | 关于 |
+| `footer.html` | 页脚（项目署名和协议链接始终保留） |
+| `user-agreement.md` | 用户协议，注册页会要求勾选同意 |
+| `privacy-policy.md` | 隐私政策 |
+| `home.md` | 首页；不建议设置，留空时显示内置的首页 |
+
+没有的文件不会改动对应页面；空文件会清空该页面，恢复内置内容。文件可以是 Markdown、HTML，也可以只写一个 `https://` 网址（以内嵌网页显示）。
+
+`content/` 里有前四个页面的模板（`.example`），复制一份去掉 `.example` 后修改：
+
+```bash
+cd content && for f in *.example; do cp -n "$f" "${f%.example}"; done && cd ..
+```
+
+模板里的 `{{SITE_NAME}}`、`{{DOMAIN}}`、`{{COMPANY_NAME}}`、`{{CONTACT_EMAIL}}`、`{{EFFECTIVE_DATE}}`、`{{YEAR}}` 由 `.env` 自动填入。其他 `{{...}}` 要你自己改掉，例如隐私政策里的 `{{REQUEST_CONTENT_RETENTION}}`（说明你是否保存请求正文）。还有没填的占位符时，脚本不发布该页面。`<!-- -->` 注释不会发布。
+
+**用户协议和隐私政策只是模板，发布前请由律师根据你的公司、业务和所在地区审阅修改。**
+
+## 邀请奖励
+
+在 `.env` 里设置 `INVITER_CREDIT_USD`（邀请人）和 `INVITEE_CREDIT_USD`（被邀请人），重新运行 `./bootstrap.py`。需要先在后台确认合规声明，否则网关会拒绝设置。
+
+网关在被邀请的账号注册成功时立即发放奖励。邮箱验证和 Turnstile 没有都打开时，一个人可以用自己的邀请码注册小号来领奖励，脚本会提醒。邀请人的奖励先进入“邀请额度”，由用户自己划转到余额。
+
 ## 监控告警
 
 告警有两路，都发到 `ALERT_EMAIL`：
@@ -124,10 +156,32 @@ ADMIN_ACCESS_TOKEN=nap_xxx ./bootstrap.py
 ./monitor.py --test
 ```
 
-然后在 `deploy` 目录下运行下面的命令，添加定时任务：
+然后在 `deploy` 目录下运行下面的命令，添加定时任务（每 5 分钟检查一次，每天早上 8 点发运营日报）：
 
 ```bash
-echo "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hub-monitor.log 2>&1" | sudo tee /etc/cron.d/talking-hub
+printf '%s\n' "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hub-monitor.log 2>&1" "0 8 * * * root cd $(pwd) && ./report.py >> /var/log/talking-hub-report.log 2>&1" | sudo tee /etc/cron.d/talking-hub
+```
+
+服务器时区不是新加坡时间时，把 `0 8` 换成对应的当地时间。
+
+## 运营日报
+
+`report.py` 每天把前一天（新加坡时间）的数据发到 `ALERT_EMAIL`：新注册、活跃用户、充值订单和金额、请求数、额度消耗、估算的上游成本和毛利、用户余额总额，以及每个模型的请求数、消耗和 Token 数。
+
+- **额度消耗**：用户被扣的额度折成美元，包含赠送额度和邀请额度的消耗，所以不等于现金收入；已扣除退款。
+- **上游成本**：额度消耗除以 `MARKUP_RATIO` 估算。
+- **充值金额**：用户实际支付的金额。
+
+先看一眼报表，不发邮件：
+
+```bash
+./report.py --print
+```
+
+查看指定日期：
+
+```bash
+./report.py --print 2026-12-01
 ```
 
 ## 日常运维
@@ -156,7 +210,46 @@ echo "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hub-monitor
 docker compose run --rm backup now
 ```
 
-备份和数据库在同一块硬盘上，硬盘坏了会一起丢。请定期把 `deploy/backups/` 复制到另一台机器或对象存储。
+备份和数据库在同一块硬盘上，硬盘坏了会一起丢，所以要打开异地备份（见下一节）。
+
+每周 `RESTORE_TEST_WEEKDAY`（默认周日）的备份会顺带导入一个临时数据库，确认备份能恢复，然后删掉临时库。这期间需要额外一份数据库大小的磁盘空间。手动做一次：
+
+```bash
+docker compose run --rm backup restore-test
+```
+
+`status.sh` 会报告恢复测试失败，或超过 8 天没有成功。
+
+### 异地备份
+
+`offsite` 容器每小时把 `deploy/backups/` 里的备份复制到 S3 兼容的对象存储（Cloudflare R2、AWS S3、Backblaze B2 等）。备份在离开服务器前用 `OFFSITE_ENCRYPTION_PASSWORD` 加密，文件名也加密，存储商看不到内容。复制后会逐个校验，并删除超过 `OFFSITE_KEEP_DAYS` 天的远端备份。
+
+以 Cloudflare R2 为例：
+
+1. 在 R2 里建一个存储桶，再建一个只对这个桶有读写权限的 API 令牌，得到 Access Key ID、Secret Access Key 和端点地址。
+2. 在 `.env` 里填好 `OFFSITE_*`，并设置 `COMPOSE_PROFILES=offsite`。
+3. 生成加密密码填到 `OFFSITE_ENCRYPTION_PASSWORD`，**同时存进密码管理器**：服务器丢了、密码也丢了，异地备份就无法解密。
+4. 启动后立即复制一次，确认成功：
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose run --rm offsite now
+```
+
+`status.sh` 会报告复制失败，或超过 26 小时没有成功。
+
+从异地备份恢复（例如换了新服务器）：先列出备份，下载需要的那个到 `backups/`，再用 `restore.sh` 恢复：
+
+```bash
+docker compose run --rm offsite list
+```
+
+```bash
+docker compose run --rm offsite get talkinghub-2026-12-01_030000.sql.gz
+```
 
 ### 恢复
 

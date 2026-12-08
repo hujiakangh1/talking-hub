@@ -1,0 +1,14 @@
+# 关于 {{SITE_NAME}}
+
+{{SITE_NAME}} 用一个 API Key 和一套兼容 OpenAI 的接口，调用 DeepSeek、OpenAI、Anthropic、Google Gemini 等主流大模型。
+
+- **按量计费**：只为实际用量付费，各模型价格见“模型广场”。
+- **统一接口**：把 `base_url` 换成 `https://{{DOMAIN}}/v1` 即可接入现有代码和工具。
+- **账单透明**：每次调用的模型、Token 数和费用都可以在“使用日志”里查到。
+
+## 联系我们
+
+{{COMPANY_NAME}}
+邮箱：{{CONTACT_EMAIL}}
+
+本站基于开源项目 [new-api](https://github.com/QuantumNous/new-api) 构建。

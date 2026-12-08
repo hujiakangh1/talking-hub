@@ -10,6 +10,7 @@ Mail is sent straight from this host with the SMTP_* settings in .env, so it
 still arrives when the gateway itself is down.
 """
 
+import html
 import json
 import smtplib
 import ssl
@@ -35,6 +36,8 @@ def send_mail(subject, body):
     message["From"] = env("SMTP_FROM", account)
     message["To"] = recipient
     message.set_content(body)
+    # Reports are column-aligned text; the HTML part keeps them in a monospaced font.
+    message.add_alternative(f"<pre>{html.escape(body)}</pre>", subtype="html")
     context = ssl.create_default_context()
     if port == 465:
         client = smtplib.SMTP_SSL(server, port, context=context, timeout=30)
