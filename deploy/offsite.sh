@@ -12,6 +12,8 @@
 # remote dumps older than OFFSITE_KEEP_DAYS, and records the outcome in
 # /backups/.offsite-status for status.sh.
 set -u
+# Downloaded dumps: readable by root only, like the ones backup.sh writes.
+umask 077
 
 for name in OFFSITE_S3_ENDPOINT OFFSITE_S3_ACCESS_KEY_ID OFFSITE_S3_SECRET_ACCESS_KEY OFFSITE_BUCKET OFFSITE_ENCRYPTION_PASSWORD; do
   eval "value=\${$name:-}"

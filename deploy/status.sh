@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # One-screen health report: containers, public HTTPS endpoint, backups
-# (latest dump, weekly restore test, off-site copy), disk.
+# (latest dump, weekly restore test, off-site copy), disk, security.
 #
-#   ./status.sh
+#   sudo ./status.sh
+#
+# The firewall, SSH and fail2ban checks need root; without it they are skipped.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 
@@ -85,6 +87,69 @@ used=$(df --output=pcent . | tail -n 1 | tr -dc '0-9')
 if [ "$used" -ge "${DISK_ALERT_PERCENT:-85}" ]; then
   echo "!! the disk is ${used}% full"
   problems=1
+fi
+
+echo
+echo "== Security"
+env_mode=$(stat -c %a .env 2>/dev/null)
+if [ -z "$env_mode" ]; then
+  echo "!! .env is missing"
+  problems=1
+elif [ "${env_mode: -2}" != "00" ]; then
+  echo "!! .env can be read by other users (mode ${env_mode}): chmod 600 .env"
+  problems=1
+else
+  echo ".env: owner only (${env_mode})"
+fi
+if [ -n "$(find backups -maxdepth 1 -name 'talkinghub-*.sql.gz' -perm /044 2>/dev/null | head -n 1)" ]; then
+  echo "!! some dumps in backups/ can be read by other users: sudo ./harden.sh"
+  problems=1
+fi
+# Docker publishes ports past the firewall: only caddy may have any.
+published=$(docker compose ps --format '{{.Service}} {{.Ports}}' 2>/dev/null | grep -- '->' | grep -v '^caddy ')
+if [ -n "$published" ]; then
+  echo "!! published to the internet besides caddy: ${published}"
+  problems=1
+fi
+
+if [ "$(id -u)" != 0 ]; then
+  echo "firewall, SSH and fail2ban: not checked (run as root)"
+else
+  if ufw status 2>/dev/null | grep -q '^Status: active'; then
+    echo "firewall: active"
+  else
+    echo "!! the firewall (ufw) is not active: sudo ./harden.sh"
+    problems=1
+  fi
+  if [ "$(sshd -T 2>/dev/null | awk '$1 == "passwordauthentication" {print $2}')" = "no" ]; then
+    echo "SSH: keys only"
+  else
+    echo "!! SSH accepts passwords: sudo ./harden.sh"
+    problems=1
+  fi
+  banned=$(fail2ban-client status sshd 2>/dev/null | grep -i 'currently banned' | grep -o '[0-9]*$')
+  if [ -n "$banned" ]; then
+    echo "fail2ban: ${banned} address(es) banned"
+  else
+    echo "!! fail2ban is not guarding SSH: sudo ./harden.sh"
+    problems=1
+  fi
+fi
+if command -v apt-config > /dev/null; then
+  if apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"1"'; then
+    echo "security updates: automatic"
+  else
+    echo "!! security updates are not installed automatically: sudo ./harden.sh"
+    problems=1
+  fi
+fi
+if [ -f /var/run/reboot-required ]; then
+  pending_days=$(( ($(date +%s) - $(stat -c %Y /var/run/reboot-required)) / 86400 ))
+  echo "a reboot is pending for ${pending_days} day(s) to finish installing updates"
+  if [ "$pending_days" -gt 7 ]; then
+    echo "!! reboot the server: sudo reboot (the stack starts again by itself)"
+    problems=1
+  fi
 fi
 
 exit "$problems"

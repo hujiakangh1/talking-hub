@@ -91,6 +91,7 @@ expect_output "$out" "channel Anthropic created with 2 models"
 expect_output "$out" "Payments stay hidden until an admin confirms the compliance terms"
 expect_output "$out" "channel notices for the admin go to ops@ci.test"
 expect_output "$out" "listed models have no price and will refuse requests: ci-unpriced-model"
+expect_output "$out" "The admin account signs in with a password alone"
 expect_sql "SELECT value FROM options WHERE key = 'GroupRatio'" '{"default": 1.2, "vip": 1.2, "svip": 1.2}'
 expect_sql "SELECT value FROM options WHERE key = 'QuotaForNewUser'" "500000"
 expect_sql "SELECT value FROM options WHERE key = 'EmailVerificationEnabled'" "true"

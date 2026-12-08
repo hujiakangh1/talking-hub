@@ -1,5 +1,14 @@
 {$DOMAIN} {
 	encode gzip
+	header {
+		# Browsers use HTTPS only for this domain for a year.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		# Other sites cannot show the console in a frame (clickjacking).
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
 	reverse_proxy app:3000 {
 		# Long-running streamed completions must not be cut off.
 		flush_interval -1
