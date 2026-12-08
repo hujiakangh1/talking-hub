@@ -13,6 +13,10 @@ x-logging: &default-logging
     max-size: "20m"
     max-file: "5"
 
+# No process in a container can gain privileges through setuid binaries.
+x-security: &default-security
+  - no-new-privileges:true
+
 services:
   app:
     build:
@@ -43,6 +47,7 @@ services:
     networks:
       - internal
     logging: *default-logging
+    security_opt: *default-security
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -o '\"success\":\\s*true' || exit 1"]
       interval: 30s
@@ -61,6 +66,7 @@ services:
     networks:
       - internal
     logging: *default-logging
+    security_opt: *default-security
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U talkinghub -d talkinghub"]
       interval: 10s
@@ -76,6 +82,7 @@ services:
     networks:
       - internal
     logging: *default-logging
+    security_opt: *default-security
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 10s
@@ -98,6 +105,7 @@ services:
     networks:
       - internal
     logging: *default-logging
+    security_opt: *default-security
 
   backup:
     image: postgres:15
@@ -123,6 +131,7 @@ services:
     networks:
       - internal
     logging: *default-logging
+    security_opt: *default-security
 
   # Off-site copies of the dumps; runs only with COMPOSE_PROFILES=offsite (see offsite.sh).
   offsite:
@@ -146,6 +155,7 @@ services:
     networks:
       - internal
     logging: *default-logging
+    security_opt: *default-security
 
 networks:
   internal:

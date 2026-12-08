@@ -11,6 +11,8 @@
 # the outcome in /backups/.restore-test for status.sh.
 # Connection settings come from the PG* environment variables.
 set -uo pipefail
+# Dumps hold every account and key: readable by root only.
+umask 077
 
 BACKUP_HOUR="${BACKUP_HOUR:-3}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"

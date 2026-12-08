@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Restores the database from a dump written by backup.sh.
 #
-#   ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
+#   sudo ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
 #
 # The gateway is stopped while the dump loads. The load runs in one
 # transaction: if any statement fails, the database is left as it was.
@@ -11,6 +11,10 @@ cd "$(dirname "$0")"
 dump="${1:?usage: ./restore.sh backups/<file>.sql.gz}"
 if [ ! -f "$dump" ]; then
   echo "No such file: $dump" >&2
+  exit 1
+fi
+if [ ! -r "$dump" ]; then
+  echo "Cannot read ${dump}: dumps are readable by root only, run: sudo ./restore.sh ${dump}" >&2
   exit 1
 fi
 gzip -t "$dump"

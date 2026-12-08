@@ -341,6 +341,22 @@ def publish_content(api):
         print(f"  published content/{file_name}" if text else f"  cleared {option} (built-in page)")
 
 
+def check_admin_security(api):
+    # A stolen admin password would give away every provider key and user balance.
+    two_fa = api.call("GET", "/api/user/2fa/status")
+    passkey = api.call("GET", "/api/user/passkey")
+    if not (two_fa.get("success") and passkey.get("success")):
+        message = two_fa.get("message") or passkey.get("message")
+        print(f"  !! Could not check the admin's two-factor login ({message}). With ADMIN_ACCESS_TOKEN,")
+        print("     give the token the 账户安全 (Account security) read scope.")
+        return
+    if (two_fa.get("data") or {}).get("enabled") or (passkey.get("data") or {}).get("enabled"):
+        print("  the admin account signs in with two-factor authentication or a passkey")
+    else:
+        print("  !! The admin account signs in with a password alone. Turn on two-factor")
+        print("     authentication in the console: 安全 → 两步验证 (see README).")
+
+
 def report_unpriced_models(api, options):
     ratios = json.loads(options.get("ModelRatio") or "{}")
     unpriced = sorted(
@@ -393,6 +409,8 @@ def main():
     publish_content(api)
     print("Prices")
     report_unpriced_models(api, options)
+    print("Admin account")
+    check_admin_security(api)
     print("Done.")
 
 

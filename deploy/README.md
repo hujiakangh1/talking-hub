@@ -6,7 +6,7 @@
 
 - **服务器**：新加坡机房，Ubuntu 24.04，至少 2 核 4 GB 内存、40 GB 硬盘。构建前端时内存需求较高，2 GB 内存可能会构建失败。
 - **域名**：例如 `api.你的域名.com`，添加一条 A 记录指向服务器 IP。
-- **防火墙**：只开放 22、80、443 端口。
+- **防火墙**：只开放 22、80、443 端口。启动后运行 `harden.sh` 会自动配置，见“安全加固”。
 
 ## 2. 安装 Docker
 
@@ -74,7 +74,8 @@ docker compose up -d --build
 7. 开启渠道自动禁用与自动恢复，把渠道通知发到 `ALERT_EMAIL`；
 8. 设置邀请奖励（填了才设）；
 9. 发布 `content/` 里的页面（见“站点页面”）；
-10. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）。
+10. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）；
+11. 检查管理员账号是否开启了两步验证或通行密钥，没开时给出提醒。
 
 重复运行是安全的：设置会重新写一遍，同名渠道已存在就跳过，不会改它的 Key。
 
@@ -87,6 +88,34 @@ docker compose up -d --build
    3. Secret Key 填到 `STRIPE_API_SECRET`，重新运行 `./bootstrap.py`。
    4. 在管理后台的支付设置里确认合规声明。不确认的话充值入口不会对用户显示。这一步只能由管理员在后台操作。
    5. 先用 Stripe 测试模式（`sk_test_...`）充一笔，确认额度到账，再换成正式密钥。
+
+## 安全加固
+
+服务器上线后运行一次（可以重复运行）。运行前先确认自己能用 SSH 密钥登录：脚本发现没有任何账号配置了密钥时，不会关闭密码登录，以免把所有人锁在外面。
+
+```bash
+sudo ./harden.sh
+```
+
+它会：
+
+1. **防火墙**（ufw）：只放行 SSH、80、443，SSH 限速。PostgreSQL 和 Redis 本来就不对外暴露。
+2. **SSH**：关闭密码登录，只允许密钥登录。运行后不要关掉当前会话，另开一个终端确认还能登录。
+3. **fail2ban**：10 分钟内 SSH 登录失败 5 次的 IP 封禁 1 小时。
+4. **自动安全更新**：每天自动安装，但不自动重启服务器。需要重启的状态持续超过 7 天时 `status.sh` 会报警，到时运行 `sudo reboot`，所有容器会自动起来。
+5. **文件权限**：`.env` 和数据库备份只有 root 能读（备份里有全部用户数据和 Key）。所以 `status.sh`、`restore.sh` 要用 `sudo` 运行。
+
+下面两项已经写在配置里，不用操作：
+
+- Caddy 给所有响应加安全响应头：HSTS（浏览器一年内只用 HTTPS 访问）、禁止其他网站用 iframe 嵌入控制台、`nosniff`、`Referrer-Policy`，并去掉 `Server` 头。
+- 所有容器开启 `no-new-privileges`，容器内的进程无法提升权限。
+
+还需要你自己做：
+
+- **管理员开启两步验证**：管理后台左侧菜单 **安全** → **两步验证**。管理员账号被盗就等于所有上游 Key 和用户余额被盗。`bootstrap.py` 每次运行都会检查。开启后脚本不能再用密码登录，改用访问令牌（见“开启 Turnstile 之后再运行脚本”）。
+- **控制 docker 组**：在 `docker` 组里的用户等同于 root，只加需要运维的人。
+
+`status.sh` 会检查以上各项，其中防火墙、SSH 和 fail2ban 需要 root 才能检查。按“监控告警”添加的定时任务以 root 运行，有一项不通过就会发告警邮件。
 
 ## 公开注册
 
@@ -104,7 +133,7 @@ docker compose up -d --build
 
 开启 Turnstile 后，用密码登录要先通过人机验证，脚本就无法再用密码登录，需要改用访问令牌：
 
-1. 在管理后台左侧菜单打开 **安全** → **访问令牌**，新建一个令牌，勾选以下权限：**个人资料**（查看、编辑）、**系统设置**（查看、编辑）、**渠道管理**（读取渠道、编辑敏感渠道设置）。
+1. 在管理后台左侧菜单打开 **安全** → **访问令牌**，新建一个令牌，勾选以下权限：**个人资料**（查看、编辑）、**系统设置**（查看、编辑）、**渠道管理**（读取渠道、编辑敏感渠道设置）、**账户安全**（查看，用于检查两步验证）。
 2. 运行脚本时带上令牌（不要写进 `.env`）：
 
 ```bash
@@ -148,7 +177,7 @@ cd content && for f in *.example; do cp -n "$f" "${f%.example}"; done && cd ..
 告警有两路，都发到 `ALERT_EMAIL`：
 
 - **网关内部**：`bootstrap.py` 打开渠道自动禁用。上游 Key 失效或余额用完、请求持续失败时，网关会自动禁用该渠道并发邮件通知；之后每 10 分钟只重新测试被自动禁用的渠道，测试通过就自动恢复并再发一封通知。正常的渠道不会被测试，所以不产生额外费用。
-- **服务器**：`monitor.py` 每 5 分钟运行一次 `status.sh`。容器异常、HTTPS 不通、超过一天没有备份、磁盘超过 `DISK_ALERT_PERCENT` 时发告警邮件；问题持续期间每 `ALERT_REPEAT_HOURS` 小时重发一次，恢复后再发一封。邮件直接从服务器用 `.env` 里的 SMTP 发出，网关挂了也能收到。
+- **服务器**：`monitor.py` 每 5 分钟运行一次 `status.sh`。容器异常、HTTPS 不通、超过一天没有备份、磁盘超过 `DISK_ALERT_PERCENT`、安全检查不通过（见“安全加固”）时发告警邮件；问题持续期间每 `ALERT_REPEAT_HOURS` 小时重发一次，恢复后再发一封。邮件直接从服务器用 `.env` 里的 SMTP 发出，网关挂了也能收到。
 
 先发一封测试邮件，确认能收到：
 
@@ -186,10 +215,10 @@ printf '%s\n' "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hu
 
 ## 日常运维
 
-查看整体状态（容器、HTTPS、最近一次备份、磁盘）。有问题时退出码非 0，可以放进监控：
+查看整体状态（容器、HTTPS、最近一次备份、磁盘、安全）。有问题时退出码非 0，可以放进监控：
 
 ```bash
-./status.sh
+sudo ./status.sh
 ```
 
 ### 更新
@@ -256,14 +285,14 @@ docker compose run --rm offsite get talkinghub-2026-12-01_030000.sql.gz
 先停网关、自动做一次当前数据的备份，再整体替换数据库；导入失败时数据库保持原样：
 
 ```bash
-./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
+sudo ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
 ```
 
 ## 修改部署脚本后的检查
 
 改动 `deploy/` 的 PR 会自动运行 GitHub Actions 的 “Deploy scripts” 工作流：
 
-- **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）。
-- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果、`monitor.py` 发信。`status.sh`、`update.sh`、`restore.sh` 依赖 Docker，不在测试范围内。
+- **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）和 `Caddyfile`；`ci/status-test.sh` 用假的 docker、ufw、sshd 等命令检查 `status.sh` 能发现各种安全问题。
+- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果、`monitor.py` 发信。`update.sh`、`restore.sh`、`harden.sh` 依赖 Docker 或真实服务器，不在测试范围内。
 
 本地也可以运行，需要的环境写在 `ci/integration.sh` 开头。
