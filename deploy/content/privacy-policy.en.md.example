@@ -1,0 +1,45 @@
+<!-- Template: have a lawyer review and adapt it to your company, business and jurisdiction (for example Singapore's PDPA or the EU GDPR) before publishing. When both language versions are published, also have them state which version prevails if they differ. -->
+
+# Privacy Policy
+
+Effective date: {{EFFECTIVE_DATE}}
+
+{{COMPANY_NAME}} ("we", "us") operates {{SITE_NAME}}. This policy explains what information we collect and how we use and protect it.
+
+## 1. Information we collect
+
+1. **Account information**: username, email address and password (stored encrypted).
+2. **Payment information**: top-up amounts and order records. Card details are handled by our payment provider (Stripe); we do not store them.
+3. **Usage records**: the time, model, tokens and cost of each request, and your IP address if you turn on IP logging in your settings.
+4. **Request content**: what you send to a model and its reply pass through our servers on their way to and from the model provider. {{REQUEST_CONTENT_RETENTION}}
+
+## 2. How we use it
+
+1. To provide the Service, bill you and process top-ups;
+2. To send verification codes, notices and service emails;
+3. To prevent abuse and fraud, and to investigate faults;
+4. To meet our legal obligations.
+
+We do not sell your personal information.
+
+## 3. Sharing with third parties
+
+1. **Model providers**: your request content is sent to the provider of the model you call (DeepSeek, OpenAI, Anthropic, Google and others), which handles it under its own privacy policy.
+2. **Payment provider**: Stripe processes your payment details.
+3. **Legal requirements**: when the law or a regulator requires it.
+
+## 4. Retention and security
+
+Account and usage records are kept while your account exists. The database is backed up daily. We protect your information with access controls and encryption in transit.
+
+## 5. Your rights
+
+You can view and change your account details and see your usage records in the console. You can also contact us to export or delete your personal information, or to close your account.
+
+## 6. Changes to this policy
+
+When we change this policy, we will publish the changes on this page and update the effective date.
+
+## 7. Contact
+
+Contact {{CONTACT_EMAIL}}.

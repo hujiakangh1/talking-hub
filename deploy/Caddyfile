@@ -9,11 +9,25 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	reverse_proxy app:3000 {
-		# Long-running streamed completions must not be cut off.
-		flush_interval -1
-		transport http {
-			read_timeout 600s
+
+	# Ops panel written by monitor.py; set its password with ./ops-password.sh.
+	redir /ops /ops/
+	handle_path /ops/* {
+		basic_auth {
+			{$OPS_USER} {$OPS_PASSWORD_HASH}
+		}
+		header Cache-Control "no-store"
+		root * /srv/ops
+		file_server
+	}
+
+	handle {
+		reverse_proxy app:3000 {
+			# Long-running streamed completions must not be cut off.
+			flush_interval -1
+			transport http {
+				read_timeout 600s
+			}
 		}
 	}
 }

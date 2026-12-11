@@ -66,14 +66,14 @@ docker compose up -d --build
 脚本会提示输入管理员密码（用户名默认 `admin`，可用 `ADMIN_USER=xxx ./bootstrap.py` 指定）。它会：
 
 1. 站点还没初始化时，用这个密码创建管理员；
-2. 设置站点名称、服务器地址和 20% 加价（所有分组的价格倍率为 `MARKUP_RATIO`）；
+2. 设置站点名称和服务器地址；
 3. 为 `.env` 里填了 Key 的每家厂商建一个渠道，上架这个 Key 能用、且有内置价格的全部模型；没有内置价格的模型会列出来，不上架；
 4. 设置新用户赠送额度和充值金额档位（填了才设）；
 5. 配置 Stripe（填了才设）；
-6. 配置发信、注册邮箱验证、Turnstile 人机验证和请求频率限制（填了才设）；
+6. 配置发信、注册邮箱验证、Turnstile 人机验证和请求频率限制（填了才设）；设置各用户等级的加价和频率限制（见“用户分级”）；
 7. 开启渠道自动禁用与自动恢复，把渠道通知发到 `ALERT_EMAIL`；
 8. 设置邀请奖励（填了才设）；
-9. 发布 `content/` 里的页面（见“站点页面”）；
+9. 按 `CONTENT_LANGUAGES` 发布 `content/` 里各语言的页面（见“站点页面”）；
 10. 检查所有已上架的模型都有价格，列出没有价格的（这些模型调用会失败）；
 11. 检查管理员账号是否开启了两步验证或通行密钥，没开时给出提醒。
 
@@ -166,6 +166,30 @@ cd content && for f in *.example; do cp -n "$f" "${f%.example}"; done && cd ..
 
 **用户协议和隐私政策只是模板，发布前请由律师根据你的公司、业务和所在地区审阅修改。**
 
+### 多语言（海外用户）
+
+控制台界面跟随用户浏览器的语言，支持中文、英文、日文、法文、俄文、越南文和繁体中文，其他语言默认显示英文，不需要设置。
+
+站点页面在网关里每页只有一份。要同时面向海外用户，在 `.env` 里设 `CONTENT_LANGUAGES=en,zh`。脚本会把英文版（`about.en.md`）和中文版（`about.md`）发布到同一页，英文在前，中间用分隔线隔开。`content/` 里有英文模板（`*.en.md.example`）。英文隐私政策里的 `{{REQUEST_CONTENT_RETENTION}}` 也要用英文填。缺某种语言的文件时，脚本只发布已有的语言，并给出提醒。页脚只有一份，不分语言。
+
+两种语言的用户协议同时发布时，请律师写明两者不一致时以哪个版本为准。充值和余额都以美元计价，英文关于页模板里已经写明。
+
+## 用户分级
+
+用户分三个等级（分组）：普通用户 `default`、`vip` 和 `svip`。每个等级可以有自己的加价和频率限制，在 `.env` 里设置后重新运行 `./bootstrap.py`：
+
+| 设置 | 作用 |
+| --- | --- |
+| `MARKUP_RATIO` | 普通用户的加价倍率，例如 `1.2` 就是官方价格加 20% |
+| `VIP_MARKUP_RATIO`、`SVIP_MARKUP_RATIO` | vip、svip 的加价倍率，例如 `1.1`、`1.05`；留空时和普通用户一样 |
+| `VIP_RATE_LIMIT_PER_MINUTE`、`SVIP_RATE_LIMIT_PER_MINUTE` | 每分钟最多请求数；留空时用 `RATE_LIMIT_PER_MINUTE`，`0` 表示不限制 |
+| `VIP_TOPUP_USD`、`SVIP_TOPUP_USD` | 累计充值达到这个金额时，日报里会提醒你给该用户升级 |
+
+- **升级方式**：在管理后台左侧菜单 **用户** 里编辑该用户，把分组改成 `vip` 或 `svip`。
+- **防止自己选择等级**：网关默认允许所有用户给自己的 API Key 选择 `vip` 分组，等于人人都能拿到 vip 价格。脚本会把可选分组限制为 `default`，vip 和 svip 用户能额外选择自己所在的分组。
+- **频率限制**：等级的频率限制只在 `RATE_LIMIT_PER_MINUTE` 不为 0（限流开启）时生效。设置了独立限制的等级，按用户单独计数。
+- **上架的模型**：所有渠道对三个等级都开放，各等级可用的模型相同。
+
 ## 邀请奖励
 
 在 `.env` 里设置 `INVITER_CREDIT_USD`（邀请人）和 `INVITEE_CREDIT_USD`（被邀请人），重新运行 `./bootstrap.py`。需要先在后台确认合规声明，否则网关会拒绝设置。
@@ -177,7 +201,17 @@ cd content && for f in *.example; do cp -n "$f" "${f%.example}"; done && cd ..
 告警有两路，都发到 `ALERT_EMAIL`：
 
 - **网关内部**：`bootstrap.py` 打开渠道自动禁用。上游 Key 失效或余额用完、请求持续失败时，网关会自动禁用该渠道并发邮件通知；之后每 10 分钟只重新测试被自动禁用的渠道，测试通过就自动恢复并再发一封通知。正常的渠道不会被测试，所以不产生额外费用。
-- **服务器**：`monitor.py` 每 5 分钟运行一次 `status.sh`。容器异常、HTTPS 不通、超过一天没有备份、磁盘超过 `DISK_ALERT_PERCENT`、安全检查不通过（见“安全加固”）时发告警邮件；问题持续期间每 `ALERT_REPEAT_HOURS` 小时重发一次，恢复后再发一封。邮件直接从服务器用 `.env` 里的 SMTP 发出，网关挂了也能收到。
+- **服务器和成本**：`monitor.py` 每 5 分钟运行一次 `status.sh` 和成本检查。容器异常、HTTPS 不通、超过一天没有备份、磁盘超过 `DISK_ALERT_PERCENT`、安全检查不通过（见“安全加固”），或出现下面的成本问题时，发告警邮件；问题持续期间每 `ALERT_REPEAT_HOURS` 小时重发一次，恢复后再发一封。邮件直接从服务器用 `.env` 里的 SMTP 发出，网关挂了也能收到。
+
+成本检查：
+
+| 检查 | 默认阈值 |
+| --- | --- |
+| 上游账户余额低于 `UPSTREAM_BALANCE_ALERT_USD`（同时估算按上周用量还能用几天）。网关每 `CHANNEL_UPDATE_FREQUENCY` 分钟查询一次余额，只有提供余额查询的厂商（如 DeepSeek）有数据；OpenAI、Anthropic、Gemini 不提供余额查询，请在它们的后台设置额度提醒 | 10 美元 |
+| 最近 24 小时的额度消耗超过前 7 天日均的 `SPEND_SPIKE_FACTOR` 倍，且不少于 `SPEND_SPIKE_MIN_USD` | 3 倍、20 美元 |
+| 单个用户 24 小时内消耗超过 `USER_DAILY_ALERT_USD`，可能是 Key 泄露或程序失控 | 50 美元 |
+
+把阈值设为 `0` 可关闭对应检查。上游余额为 0 时，网关会自动禁用该渠道。
 
 先发一封测试邮件，确认能收到：
 
@@ -198,7 +232,8 @@ printf '%s\n' "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hu
 `report.py` 每天把前一天（新加坡时间）的数据发到 `ALERT_EMAIL`：新注册、活跃用户、充值订单和金额、请求数、额度消耗、估算的上游成本和毛利、用户余额总额，以及每个模型的请求数、消耗和 Token 数。
 
 - **额度消耗**：用户被扣的额度折成美元，包含赠送额度和邀请额度的消耗，所以不等于现金收入；已扣除退款。
-- **上游成本**：额度消耗除以 `MARKUP_RATIO` 估算。
+- **上游成本**：每个等级的额度消耗除以该等级的加价倍率，再相加，是估算值。日报里有按等级的明细。
+- **升级提醒**：设置了 `VIP_TOPUP_USD`、`SVIP_TOPUP_USD` 时，列出累计充值已达到更高等级、但还没升级的用户。
 - **充值金额**：用户实际支付的金额。
 
 先看一眼报表，不发邮件：
@@ -212,6 +247,22 @@ printf '%s\n' "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hu
 ```bash
 ./report.py --print 2026-12-01
 ```
+
+## 运维面板
+
+`monitor.py` 每次运行时都会生成一个只读网页，放在 `https://你的域名/ops/`，手机上也能看。页面每 5 分钟自动刷新，内容包括：
+
+- 告警汇总和成本检查；
+- 今天到目前为止的数据，以及昨天的日报；
+- `status.sh` 的完整输出。
+
+页面用密码保护，用户名是 `OPS_USER`（默认 `ops`）。设置密码：
+
+```bash
+./ops-password.sh
+```
+
+脚本只把密码的 bcrypt 哈希写进 `.env`，然后重启 Caddy。没设密码之前，页面谁都打不开。页面里有收入数据，请用至少 12 位的随机密码。
 
 ## 日常运维
 
@@ -292,7 +343,7 @@ sudo ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
 
 改动 `deploy/` 的 PR 会自动运行 GitHub Actions 的 “Deploy scripts” 工作流：
 
-- **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）和 `Caddyfile`；`ci/status-test.sh` 用假的 docker、ufw、sshd 等命令检查 `status.sh` 能发现各种安全问题。
-- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果、`monitor.py` 发信。`update.sh`、`restore.sh`、`harden.sh` 依赖 Docker 或真实服务器，不在测试范围内。
+- **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）；`ci/caddy-test.sh` 启动真实的 Caddy 容器，检查安全响应头、`/ops/` 在设密码前打不开，以及 `ops-password.sh` 设置的密码能用；`ci/status-test.sh` 用假的 docker、ufw、sshd 等命令检查 `status.sh` 能发现各种安全问题。
+- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含用户分级、中英文页面、重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果（含按等级的成本和升级提醒）、成本告警和运维面板、`monitor.py` 发信。`update.sh`、`restore.sh`、`harden.sh` 依赖 Docker 或真实服务器，不在测试范围内。
 
 本地也可以运行，需要的环境写在 `ci/integration.sh` 开头。
