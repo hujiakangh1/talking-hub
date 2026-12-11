@@ -12,7 +12,10 @@ cp -r "$SOURCE" "$WORK/deploy"
 cd "$WORK/deploy"
 cleanup() {
   docker rm -f ci-caddy > /dev/null 2>&1 || true
-  rm -rf "${WORK:?}"
+  # Caddy wrote data/caddy as root inside its container: delete it the same way.
+  docker run --rm -v "$WORK:/work" --entrypoint rm caddy:2.8 -rf /work/deploy/data > /dev/null 2>&1 || true
+  # A leftover temporary directory must not fail checks that passed.
+  rm -rf "${WORK:?}" 2> /dev/null || echo "warning: could not remove $WORK" >&2
 }
 trap cleanup EXIT
 
