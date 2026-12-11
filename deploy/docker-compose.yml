@@ -39,6 +39,8 @@ services:
       - ERROR_LOG_ENABLED=true
       - BATCH_UPDATE_ENABLED=true
       - NODE_NAME=talking-hub-1
+      # Minutes between upstream balance queries (DeepSeek and others that offer one).
+      - CHANNEL_UPDATE_FREQUENCY=${CHANNEL_UPDATE_FREQUENCY:-60}
     depends_on:
       postgres:
         condition: service_healthy
@@ -97,9 +99,13 @@ services:
       - "443:443"
     environment:
       - DOMAIN=${DOMAIN}
+      - OPS_USER=${OPS_USER:-ops}
+      # Until ./ops-password.sh sets one, a hash of a secret nobody has keeps /ops/ locked.
+      - OPS_PASSWORD_HASH=${OPS_PASSWORD_HASH:-$$2a$$14$$2IrCDt4i.cSK3WZb4mQa2.vZItJa1JDb4IB.RnUZRVrHb7bnSLoM.}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data
+      - ./data/ops:/srv/ops:ro
     depends_on:
       - app
     networks:

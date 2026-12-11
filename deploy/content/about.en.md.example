@@ -1,0 +1,15 @@
+# About {{SITE_NAME}}
+
+{{SITE_NAME}} gives you one API key and one OpenAI-compatible API for the leading models from DeepSeek, OpenAI, Anthropic and Google Gemini.
+
+- **Pay as you go**: you pay only for what you use. Prices are listed on the Models page.
+- **Prices in US dollars**: top-ups and balances are in USD, paid by card through Stripe.
+- **One API**: set `base_url` to `https://{{DOMAIN}}/v1` and your existing code and tools work as they are.
+- **Clear billing**: the model, tokens and cost of every request are shown in the usage logs.
+
+## Contact
+
+{{COMPANY_NAME}}
+Email: {{CONTACT_EMAIL}}
+
+Built on the open-source project [new-api](https://github.com/QuantumNous/new-api).

@@ -67,7 +67,8 @@ curl -fs "$BASE_URL/api/status" > /dev/null || { tail -50 "$WORK/gateway.log"; f
 # docker compose exec -T postgres psql ARGS  ->  psql ARGS (for report.py)
 cat > "$WORK/shim/docker" <<'EOF'
 #!/bin/sh
-while [ "$1" != "psql" ]; do shift; done
+while [ $# -gt 0 ] && [ "$1" != "psql" ]; do shift; done
+[ $# -gt 0 ] || { echo "docker shim: only 'docker compose exec ... psql' is supported" >&2; exit 1; }
 shift
 exec psql "$@"
 EOF
@@ -75,14 +76,16 @@ chmod +x "$WORK/shim/docker"
 
 export SMTP_SERVER=127.0.0.1 SMTP_PORT=2525 SMTP_FROM=noreply@ci.test ALERT_EMAIL=ops@ci.test
 for f in content/*.example; do cp "$f" "${f%.example}"; done
-sed -i 's/{{REQUEST_CONTENT_RETENTION}}/We do not store request bodies./' content/privacy-policy.md
+sed -i 's/{{REQUEST_CONTENT_RETENTION}}/We do not store request bodies./' content/privacy-policy.md content/privacy-policy.en.md
+export VIP_MARKUP_RATIO=1.1 SVIP_MARKUP_RATIO=1.05
 
 step "bootstrap.py: first run with a password"
 out=$(BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD DOMAIN=api.ci.test \
   ANTHROPIC_API_KEY=sk-ant-ci ANTHROPIC_MODELS=claude-sonnet-4-5-20250929,ci-unpriced-model \
   NEW_USER_CREDIT_USD=1 TOPUP_AMOUNTS=5,10,20 \
   STRIPE_API_SECRET=sk_test_ci STRIPE_WEBHOOK_SECRET=whsec_ci STRIPE_PRICE_ID=price_ci \
-  EMAIL_VERIFICATION=true RATE_LIMIT_PER_MINUTE=60 \
+  EMAIL_VERIFICATION=true RATE_LIMIT_PER_MINUTE=60 VIP_RATE_LIMIT_PER_MINUTE=120 SVIP_RATE_LIMIT_PER_MINUTE=0 \
+  CONTENT_LANGUAGES=en,zh \
   COMPANY_NAME="CI Pte. Ltd." CONTACT_EMAIL=support@ci.test \
   python3 bootstrap.py 2>&1) || { echo "$out"; fail "bootstrap.py failed"; }
 echo "$out"
@@ -92,7 +95,11 @@ expect_output "$out" "Payments stay hidden until an admin confirms the complianc
 expect_output "$out" "channel notices for the admin go to ops@ci.test"
 expect_output "$out" "listed models have no price and will refuse requests: ci-unpriced-model"
 expect_output "$out" "The admin account signs in with a password alone"
-expect_sql "SELECT value FROM options WHERE key = 'GroupRatio'" '{"default": 1.2, "vip": 1.2, "svip": 1.2}'
+expect_sql "SELECT value FROM options WHERE key = 'GroupRatio'" '{"default": 1.2, "vip": 1.1, "svip": 1.05}'
+expect_sql "SELECT value FROM options WHERE key = 'UserUsableGroups'" '{"default": "Default group"}'
+expect_sql "SELECT value FROM options WHERE key = 'ModelRequestRateLimitGroup'" '{"vip": [120, 120], "svip": [0, 1000000]}'
+expect_sql "SELECT value LIKE '# About Talking Hub%---%# 关于 Talking Hub%' FROM options WHERE key = 'About'" "t"
+expect_sql "SELECT value LIKE '%Privacy Policy%隐私政策%' FROM options WHERE key = 'legal.privacy_policy'" "t"
 expect_sql "SELECT value FROM options WHERE key = 'QuotaForNewUser'" "500000"
 expect_sql "SELECT value FROM options WHERE key = 'EmailVerificationEnabled'" "true"
 expect_sql "SELECT value FROM options WHERE key = 'ModelRequestRateLimitCount'" "60"
@@ -168,12 +175,38 @@ INSERT INTO logs (user_id, created_at, type, content, model_name, quota, prompt_
   (1, $noon, 2, '', 'model-b', 300000, 50000, 8000),
   (1, $noon, 6, 'refund', 'model-b', 50000, 0, 0),
   (1, $((day_start + 86400)), 2, '', 'model-a', 999999, 1, 1);
+UPDATE logs SET "group" = 'vip' WHERE model_name = 'model-a';
 SQL
-out=$(PATH="$WORK/shim:$PATH" python3 report.py --print 2026-01-15)
+out=$(PATH="$WORK/shim:$PATH" VIP_TOPUP_USD=30 SVIP_TOPUP_USD=1000 python3 report.py --print 2026-01-15)
 echo "$out"
 expect_output "$out" "Top-ups            1 orders from 1 users, 10.00 paid"
 expect_output "$out" "Credit consumed    \$2.00"
-expect_output "$out" "Upstream cost      \$1.67"
+# vip: 1.50 / 1.1 + default: (0.60 - 0.10 refund) / 1.2
+expect_output "$out" "Upstream cost      \$1.78"
+expect_output "$out" "vip              1.1        1.50        1.36"
+expect_output "$out" "admin (id 1, default): 30.00 paid -> vip"
+
+step "report.py: cost alerts and the ops panel"
+now=$(date +%s)
+psql -q <<SQL
+UPDATE channels SET balance = 3.5, balance_updated_time = $now WHERE name = 'Anthropic';
+INSERT INTO logs (user_id, created_at, type, content, model_name, quota, prompt_tokens, completion_tokens, channel_id) VALUES
+  ((SELECT id FROM users WHERE username = 'ci_report'), $((now - 3600)), 2, '', 'model-a', 30000000, 1, 1,
+   (SELECT id FROM channels WHERE name = 'Anthropic')),
+  (1, $((now - 3 * 86400)), 2, '', 'model-a', 500000, 1, 1, (SELECT id FROM channels WHERE name = 'Anthropic'));
+SQL
+out=$(PATH="$WORK/shim:$PATH" python3 -c "import report; print('\n'.join(report.cost_problems()))")
+echo "$out"
+expect_output "$out" "!! upstream balance of Anthropic: \$3.50, about 0.5 days at last week's usage (below \$10)"
+expect_output "$out" "!! credit consumed in the last 24h: \$60.00 (average day before: \$0.14), over 3x the usual"
+expect_output "$out" "!! user ci_report"
+PATH="$WORK/shim:$PATH" python3 -c "
+import report
+report.write_panel('== Containers\napp running', '\n'.join(report.cost_problems()))"
+panel=$(cat data/ops/index.html)
+expect_output "$panel" '<span class="bad">!! upstream balance of Anthropic'
+expect_output "$panel" "So far today,"
+expect_output "$panel" "3 problem(s)"
 
 step "monitor.py and report.py send mail"
 python3 monitor.py --test

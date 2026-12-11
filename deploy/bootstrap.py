@@ -12,15 +12,18 @@ are written again, channels that already exist (same name) are left alone.
 
 Steps:
   1. create the root admin if the instance is not set up yet
-  2. site name, server address, the markup (group ratio) for every group
+  2. site name and server address
   3. one channel per provider key given (DeepSeek, OpenAI, Anthropic, Gemini)
   4. new-user credit and top-up amounts, if given
   5. Stripe, if its keys are given
   6. email (SMTP), email verification, Turnstile and the request rate limit, if given
+  6b. user tiers: the markup of each group and, if given, its own rate limit
   7. channel auto-disable and recovery; channel notices to ALERT_EMAIL, if given
   8. invitation rewards, if given
-  9. the pages in content/ (about, footer, user agreement, privacy policy, home)
+  9. the pages in content/ (about, footer, user agreement, privacy policy, home),
+     in each language of CONTENT_LANGUAGES
  10. report every listed model that has no price, because those cannot be called
+ 11. warn when the admin signs in with a password alone (no 2FA, no passkey)
 """
 
 import getpass
@@ -34,6 +37,15 @@ import urllib.request
 from pathlib import Path
 
 GROUPS = ["default", "vip", "svip"]
+
+
+def tier_markups():
+    """Price multiplier of each group: MARKUP_RATIO, or VIP_/SVIP_MARKUP_RATIO."""
+    base = float(env("MARKUP_RATIO", "1.2"))
+    markups = {"default": base}
+    for group in GROUPS[1:]:
+        markups[group] = float(env(f"{group.upper()}_MARKUP_RATIO") or base)
+    return markups
 
 # name, channel type (constant/channel.go), env prefix
 PROVIDERS = [
@@ -267,6 +279,34 @@ def configure_registration(api, options):
               " scripts can register accounts in bulk to collect it.")
 
 
+def configure_tiers(api):
+    # Each group pays the official price x its markup. Users are in "default"
+    # until an admin moves them to vip or svip (console: 用户 -> edit -> 分组).
+    markups = tier_markups()
+    for group in GROUPS[1:]:
+        if markups[group] > markups["default"]:
+            print(f"  !! {group} pays more than default ({markups[group]} > {markups['default']})")
+    api.set_option("GroupRatio", json.dumps(markups))
+    # By default the gateway lets every user pick "vip" for their API keys, which
+    # would hand everyone the vip price. Only "default" is offered; a vip or svip
+    # user is offered their own group as well.
+    api.set_option("UserUsableGroups", json.dumps({"default": "Default group"}))
+
+    limits = {}
+    for group in GROUPS[1:]:
+        value = env(f"{group.upper()}_RATE_LIMIT_PER_MINUTE")
+        if value:
+            if not value.isdigit():
+                fail(f"{group.upper()}_RATE_LIMIT_PER_MINUTE must be a whole number")
+            # [requests, successful requests] per minute. The gateway always
+            # applies the second number, so "no limit" (0) needs a huge one.
+            limits[group] = [int(value), int(value) or 1_000_000]
+    if limits:
+        api.set_option("ModelRequestRateLimitGroup", json.dumps(limits))
+        if env("RATE_LIMIT_PER_MINUTE") == "0":
+            print("  !! RATE_LIMIT_PER_MINUTE=0 turns rate limiting off, tier limits included")
+
+
 def configure_alerts(api, options):
     # Disable a channel whose upstream keeps failing, and re-test the disabled
     # ones every 10 minutes so they come back on their own. Only auto-disabled
@@ -326,19 +366,37 @@ def publish_content(api):
         "EFFECTIVE_DATE": env("EFFECTIVE_DATE", date.today().isoformat()),
         "YEAR": str(date.today().year),
     }
+    # CONTENT_LANGUAGES=en,zh publishes about.en.md, then about.md (Chinese),
+    # on one page: the gateway keeps a single copy of each page.
+    languages = [lang.strip() for lang in env("CONTENT_LANGUAGES", "zh").split(",") if lang.strip()]
     for file_name, option in CONTENT_FILES:
-        path = content_dir / file_name
-        if not path.exists():
+        base = Path(file_name)
+        parts, missing, left = [], [], set()
+        for lang in languages:
+            name = file_name if lang == "zh" else f"{base.stem}.{lang}{base.suffix}"
+            path = content_dir / name
+            if not path.exists():
+                missing.append(name)
+                continue
+            # HTML comments are notes for whoever edits the file, not for visitors.
+            text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.DOTALL).strip()
+            text = re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1)) or m.group(0), text)
+            left.update(re.findall(r"\{\{\w+\}\}", text))
+            if text:
+                parts.append(text)
+            elif len(languages) == 1:
+                parts.append("")
+        if not parts:
             continue
-        # HTML comments are notes for whoever edits the file, not for visitors.
-        text = re.sub(r"<!--.*?-->", "", path.read_text(), flags=re.DOTALL).strip()
-        text = re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1)) or m.group(0), text)
-        left = sorted(set(re.findall(r"\{\{\w+\}\}", text)))
+        if missing:
+            print(f"  !! content/{file_name}: no {', '.join(missing)}, published the other languages only")
         if left:
-            print(f"  !! content/{file_name} not published: fill in {', '.join(left)}")
+            print(f"  !! content/{file_name} not published: fill in {', '.join(sorted(left))}")
             continue
+        separator = "\n<br>\n" if base.suffix == ".html" else "\n\n---\n\n"
+        text = separator.join(parts)
         api.ok("PUT", "/api/option/", {"key": option, "value": text})
-        print(f"  published content/{file_name}" if text else f"  cleared {option} (built-in page)")
+        print(f"  published content/{file_name} ({', '.join(languages)})" if text else f"  cleared {option} (built-in page)")
 
 
 def check_admin_security(api):
@@ -388,11 +446,8 @@ def main():
         login(api, user, password)
 
     print("Site settings")
-    markup = float(env("MARKUP_RATIO", "1.2"))
     api.set_option("SystemName", env("SITE_NAME", "Talking Hub"))
     api.set_option("ServerAddress", base_url)
-    # Every group pays the official price x MARKUP_RATIO.
-    api.set_option("GroupRatio", json.dumps({group: markup for group in GROUPS}))
 
     options = {o["key"]: o["value"] for o in api.ok("GET", "/api/option/")}
     print("Channels")
@@ -401,6 +456,8 @@ def main():
     configure_payment(api, options)
     print("Registration")
     configure_registration(api, options)
+    print("User tiers")
+    configure_tiers(api)
     print("Alerts")
     configure_alerts(api, options)
     print("Invitations")

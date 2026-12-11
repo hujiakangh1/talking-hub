@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Emails ALERT_EMAIL when the result of status.sh changes.
+"""Emails ALERT_EMAIL when the result of the checks changes.
 
     ./monitor.py           check once; run it from cron every 5 minutes (see README)
     ./monitor.py --test    send a test email
 
-An alert goes out when the stack becomes unhealthy, again every
-ALERT_REPEAT_HOURS while it stays unhealthy, and once when it recovers.
+The checks are status.sh (server, backups, security) and the cost checks in
+report.py (upstream balances, spend spikes, heavy users). Each run also
+refreshes the ops panel (data/ops/index.html).
+
+An alert goes out when a check starts failing, again every
+ALERT_REPEAT_HOURS while one keeps failing, and once when all pass again.
 Mail is sent straight from this host with the SMTP_* settings in .env, so it
 still arrives when the gateway itself is down.
 """
@@ -21,6 +25,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 from bootstrap import env, fail, load_env_file
+from report import cost_problems, write_panel
 
 HERE = Path(__file__).resolve().parent
 STATE_FILE = HERE / ".monitor-state"
@@ -59,8 +64,15 @@ def main():
         return
 
     result = subprocess.run([str(HERE / "status.sh")], cwd=HERE, capture_output=True, text=True)
-    healthy = result.returncode == 0
-    report = result.stdout + result.stderr
+    status_text = result.stdout + result.stderr
+    try:
+        cost_text = "\n".join(cost_problems())
+    except SystemExit:
+        # report.query() exits when the database cannot be read; status.sh reports why.
+        cost_text = "cost checks skipped: the database could not be read"
+    write_panel(status_text, cost_text)
+    healthy = result.returncode == 0 and not any(line.startswith("!!") for line in cost_text.splitlines())
+    report = f"== Costs and balances\n{cost_text}\n\n{status_text}"
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {"healthy": True, "alerted_at": 0}
     now = time.time()
     repeat_seconds = float(env("ALERT_REPEAT_HOURS", "6")) * 3600
