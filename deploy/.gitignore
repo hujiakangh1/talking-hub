@@ -3,3 +3,5 @@ data/
 backups/
 .monitor-state
 __pycache__/
+.recall-sent
+email-optout.txt

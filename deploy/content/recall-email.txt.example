@@ -1,0 +1,11 @@
+<!-- The first line is the subject, the rest is the body. recall.py adds the unsubscribe line itself. Have this reviewed if your law requires marks on commercial email (for example "<ADV>" under Singapore's Spam Control Act). -->
+We miss you at {{SITE_NAME}}
+Hi {{USERNAME}},
+
+It has been a while since you last used {{SITE_NAME}}. Your account is still active, with ${{BALANCE_USD}} of credit left.
+
+Since your last visit we have added new models; see the full list and prices at https://{{DOMAIN}}/pricing. Your existing API keys still work with the same base URL: https://{{DOMAIN}}/v1
+
+Sign in at https://{{DOMAIN}} to pick up where you left off.
+
+The {{SITE_NAME}} team

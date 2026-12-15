@@ -31,18 +31,10 @@ HERE = Path(__file__).resolve().parent
 STATE_FILE = HERE / ".monitor-state"
 
 
-def send_mail(subject, body):
+def smtp_client():
     server, port = env("SMTP_SERVER"), int(env("SMTP_PORT", "465"))
-    account, recipient = env("SMTP_ACCOUNT"), env("ALERT_EMAIL")
-    if not (server and recipient):
-        fail("set SMTP_SERVER and ALERT_EMAIL in .env")
-    message = EmailMessage()
-    message["Subject"] = f"[{env('SITE_NAME', 'Talking Hub')}] {subject}"
-    message["From"] = env("SMTP_FROM", account)
-    message["To"] = recipient
-    message.set_content(body)
-    # Reports are column-aligned text; the HTML part keeps them in a monospaced font.
-    message.add_alternative(f"<pre>{html.escape(body)}</pre>", subtype="html")
+    if not server:
+        fail("set SMTP_SERVER in .env")
     context = ssl.create_default_context()
     if port == 465:
         client = smtplib.SMTP_SSL(server, port, context=context, timeout=30)
@@ -50,10 +42,29 @@ def send_mail(subject, body):
         client = smtplib.SMTP(server, port, timeout=30)
         if port == 587:
             client.starttls(context=context)
-    with client:
-        if account:
-            client.login(account, env("SMTP_PASSWORD"))
-        client.send_message(message)
+    if env("SMTP_ACCOUNT"):
+        client.login(env("SMTP_ACCOUNT"), env("SMTP_PASSWORD"))
+    return client
+
+
+def build_mail(subject, body, recipient, monospace=False):
+    message = EmailMessage()
+    message["Subject"] = f"[{env('SITE_NAME', 'Talking Hub')}] {subject}"
+    message["From"] = env("SMTP_FROM", env("SMTP_ACCOUNT"))
+    message["To"] = recipient
+    message.set_content(body)
+    if monospace:
+        # Reports are column-aligned text; the HTML part keeps them in a monospaced font.
+        message.add_alternative(f"<pre>{html.escape(body)}</pre>", subtype="html")
+    return message
+
+
+def send_mail(subject, body):
+    """Sends an alert or report to ALERT_EMAIL."""
+    if not env("ALERT_EMAIL"):
+        fail("set ALERT_EMAIL in .env")
+    with smtp_client() as client:
+        client.send_message(build_mail(subject, body, env("ALERT_EMAIL"), monospace=True))
 
 
 def main():

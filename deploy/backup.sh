@@ -3,12 +3,15 @@
 #
 #   backup.sh          run forever: one dump every day at BACKUP_HOUR (container time)
 #   backup.sh now      take one dump and exit (used by update.sh)
+#   backup.sh prune-request-logs   delete request logs older than REQUEST_LOG_KEEP_DAYS now
 #
 # Each run writes /backups/talkinghub-<date>_<time>.sql.gz, then deletes dumps
 # older than BACKUP_KEEP_DAYS and gateway log files older than LOG_KEEP_DAYS.
 # On RESTORE_TEST_WEEKDAY (1 = Monday ... 7 = Sunday) the scheduled run also
 # loads the new dump into a scratch database to prove it restores, and records
-# the outcome in /backups/.restore-test for status.sh.
+# the outcome in /backups/.restore-test for status.sh. With REQUEST_LOG_KEEP_DAYS
+# above 0, the scheduled run then deletes request logs (usage records) older
+# than that, after they are safely in the new dump.
 # Connection settings come from the PG* environment variables.
 set -uo pipefail
 # Dumps hold every account and key: readable by root only.
@@ -18,6 +21,7 @@ BACKUP_HOUR="${BACKUP_HOUR:-3}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 LOG_KEEP_DAYS="${LOG_KEEP_DAYS:-30}"
 RESTORE_TEST_WEEKDAY="${RESTORE_TEST_WEEKDAY:-7}"
+REQUEST_LOG_KEEP_DAYS="${REQUEST_LOG_KEEP_DAYS:-0}"
 SCRATCH_DB=talkinghub_restore_test
 
 run_backup() {
@@ -62,7 +66,29 @@ restore_test() {
   fi
 }
 
+# Deletes request logs older than REQUEST_LOG_KEEP_DAYS, 5000 rows at a time
+# so the gateway is never kept waiting on the table.
+prune_request_logs() {
+  [ "$REQUEST_LOG_KEEP_DAYS" -gt 0 ] || return 0
+  local cutoff deleted total=0
+  cutoff=$(( $(date +%s) - REQUEST_LOG_KEEP_DAYS * 86400 ))
+  while true; do
+    deleted=$(psql -Atc "WITH gone AS (DELETE FROM logs WHERE id IN
+      (SELECT id FROM logs WHERE created_at < ${cutoff} LIMIT 5000) RETURNING 1) SELECT count(*) FROM gone") || {
+      echo "$(date '+%F %T') REQUEST LOG PRUNING FAILED" >&2
+      return 1
+    }
+    total=$((total + deleted))
+    [ "$deleted" -lt 5000 ] && break
+  done
+  echo "$(date '+%F %T') deleted ${total} request logs older than ${REQUEST_LOG_KEEP_DAYS} days"
+}
+
 case "${1:-}" in
+  prune-request-logs)
+    prune_request_logs
+    exit $?
+    ;;
   now)
     run_backup
     exit $?
@@ -81,7 +107,11 @@ while true; do
     next=$(date -d "tomorrow ${BACKUP_HOUR}:00" +%s)
   fi
   sleep $((next - now))
-  if run_backup && [ "$(date +%u)" = "$RESTORE_TEST_WEEKDAY" ]; then
-    restore_test "$LATEST" || true
+  if run_backup; then
+    if [ "$(date +%u)" = "$RESTORE_TEST_WEEKDAY" ]; then
+      restore_test "$LATEST" || true
+    fi
+    # Only after a good dump: the deleted logs are still in the backups.
+    prune_request_logs || true
   fi
 done

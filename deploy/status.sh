@@ -80,6 +80,15 @@ if [ "$offsite" = 1 ]; then
 fi
 
 echo
+echo "== Database"
+# For capacity planning only: the request logs grow with traffic (see REQUEST_LOG_KEEP_DAYS).
+docker compose exec -T postgres psql -U talkinghub -d talkinghub -Atc "SELECT
+  'database ' || pg_size_pretty(pg_database_size(current_database()))
+  || ', request logs ' || pg_size_pretty(pg_total_relation_size('logs'))
+  || ' (about ' || (SELECT greatest(reltuples, 0)::bigint FROM pg_class WHERE relname = 'logs') || ' rows)'" 2>/dev/null ||
+  echo "(the database is not answering)"
+
+echo
 echo "== Disk"
 df -h . | tail -n 1
 du -sh data/* backups 2>/dev/null

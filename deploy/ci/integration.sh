@@ -85,7 +85,7 @@ out=$(BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD DOMAIN=api.ci.test \
   NEW_USER_CREDIT_USD=1 TOPUP_AMOUNTS=5,10,20 \
   STRIPE_API_SECRET=sk_test_ci STRIPE_WEBHOOK_SECRET=whsec_ci STRIPE_PRICE_ID=price_ci \
   EMAIL_VERIFICATION=true RATE_LIMIT_PER_MINUTE=60 VIP_RATE_LIMIT_PER_MINUTE=120 SVIP_RATE_LIMIT_PER_MINUTE=0 \
-  CONTENT_LANGUAGES=en,zh \
+  CONTENT_LANGUAGES=en,zh LOW_BALANCE_REMINDER_USD=2 \
   COMPANY_NAME="CI Pte. Ltd." CONTACT_EMAIL=support@ci.test \
   python3 bootstrap.py 2>&1) || { echo "$out"; fail "bootstrap.py failed"; }
 echo "$out"
@@ -97,6 +97,9 @@ expect_output "$out" "listed models have no price and will refuse requests: ci-u
 expect_output "$out" "The admin account signs in with a password alone"
 expect_sql "SELECT value FROM options WHERE key = 'GroupRatio'" '{"default": 1.2, "vip": 1.1, "svip": 1.05}'
 expect_sql "SELECT value FROM options WHERE key = 'UserUsableGroups'" '{"default": "Default group"}'
+expect_sql "SELECT value FROM options WHERE key = 'QuotaRemindThreshold'" "1000000"
+expect_sql "SELECT value FROM options WHERE key = 'QuotaRemindEnabled'" "true"
+expect_output "$out" "users are emailed when their balance drops below \$2"
 expect_sql "SELECT value FROM options WHERE key = 'ModelRequestRateLimitGroup'" '{"vip": [120, 120], "svip": [0, 1000000]}'
 expect_sql "SELECT value LIKE '# About Talking Hub%---%# 关于 Talking Hub%' FROM options WHERE key = 'About'" "t"
 expect_sql "SELECT value LIKE '%Privacy Policy%隐私政策%' FROM options WHERE key = 'legal.privacy_policy'" "t"
@@ -214,6 +217,130 @@ PATH="$WORK/shim:$PATH" python3 report.py 2026-01-15
 grep -lq "Test alert" "$WORK"/mail/*.eml || fail "no test alert email"
 grep -lq "Daily report 2026-01-15" "$WORK"/mail/*.eml || fail "no daily report email"
 echo "ok: alert and report emails delivered"
+
+step "Mock upstream: an OpenAI-compatible API and a price list"
+cat > "$WORK/mockapi.py" <<'PYEOF'
+import json, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+MODELS = ["gpt-4o-mini", "gpt-4o", "ci-new-unpriced"]
+PRICES = {"success": True, "data": {"model_ratio": {"gpt-4o-mini": 0.1}}}
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, body):
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def do_GET(self):
+        if self.path.endswith("/models"):
+            self.reply({"object": "list", "data": [{"id": m, "object": "model"} for m in MODELS]})
+        else:
+            self.reply(PRICES)
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.reply({"id": "chatcmpl-ci", "object": "chat.completion", "created": 0, "model": body["model"],
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 1, "total_tokens": 13}})
+    def log_message(self, *args):
+        pass
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+PYEOF
+python3 "$WORK/mockapi.py" 5070 & PIDS+=($!)
+sleep 1
+BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD python3 -c "
+from bootstrap import sign_in
+api, _ = sign_in()
+api.ok('POST', '/api/channel/', {'mode': 'single', 'channel': {'name': 'Mock', 'type': 1, 'key': 'ci-mock-key',
+    'base_url': 'http://127.0.0.1:5070', 'models': 'gpt-4o-mini', 'group': 'default,vip,svip'}})"
+expect_sql "SELECT count(*) FROM channels WHERE name = 'Mock'" "1"
+
+step "models.py: new models, retired models and prices"
+export PRICE_SOURCE_URL=http://127.0.0.1:5070/prices.json
+models() { BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD python3 models.py "$@" 2>&1; }
+out=$(models) || { echo "$out"; fail "models.py check failed"; }
+echo "$out"
+expect_output "$out" "Mock: 1 new models with a price: gpt-4o"
+expect_output "$out" "Mock: 1 new models without a price: ci-new-unpriced"
+expect_output "$out" "!! price of gpt-4o-mini differs from the official list: model_ratio"
+expect_output "$out" "-> 0.1"
+out=$(models add gpt-4o) || { echo "$out"; fail "models.py add failed"; }
+echo "$out"
+expect_output "$out" "Mock: listed gpt-4o"
+expect_sql "SELECT models FROM channels WHERE name = 'Mock'" "gpt-4o-mini,gpt-4o"
+expect_sql "SELECT key || ' ' || base_url FROM channels WHERE name = 'Mock'" "ci-mock-key http://127.0.0.1:5070"
+expect_sql "SELECT count(*) FROM abilities a JOIN channels c ON c.id = a.channel_id WHERE c.name = 'Mock' AND a.model = 'gpt-4o'" "3"
+out=$(models apply-prices gpt-4o-mini) || { echo "$out"; fail "models.py apply-prices failed"; }
+echo "$out"
+expect_output "$out" "gpt-4o-mini: model_ratio"
+expect_sql "SELECT value::json->>'gpt-4o-mini' FROM options WHERE key = 'ModelRatio'" "0.1"
+out=$(models)
+if grep -q "price of gpt-4o-mini" <<< "$out"; then echo "$out"; fail "price still differs after apply-prices"; fi
+echo "ok: gpt-4o-mini now at the official price"
+
+step "loadtest.py through the gateway"
+CI_TOKEN=ci0loadtest0token000000000000000000000000000000
+psql -q -c "INSERT INTO tokens (user_id, key, status, name, created_time, accessed_time, expired_time, unlimited_quota, remain_quota)
+  VALUES (1, '$CI_TOKEN', 1, 'ci-load', $(date +%s), $(date +%s), -1, true, 0)"
+out=$(python3 loadtest.py --base-url "$BASE_URL" --key "sk-$CI_TOKEN" --model gpt-4o-mini \
+  --requests 40 --concurrency 8 --yes 2>&1) || { echo "$out"; tail -20 "$WORK/gateway.log"; fail "loadtest.py failed"; }
+echo "$out"
+expect_output "$out" "Succeeded      40/40"
+expect_output "$out" "Latency        p50"
+expect_sql "SELECT count(*) FROM logs WHERE type = 2 AND model_name = 'gpt-4o-mini'" "40"
+
+step "announce.py: console announcement and email"
+old=$(( $(date +%s) - 40 * 86400 ))
+psql -q <<SQL
+INSERT INTO users (username, password, display_name, role, status, quota, "group", aff_code, created_at, email) VALUES
+  ('ci_dormant', 'x', 'd', 1, 1, 1500000, 'default', 'cidor', $old, 'dormant@ci.test'),
+  ('ci_optout', 'x', 'o', 1, 1, 0, 'default', 'ciopt', $old, 'optout@ci.test');
+SQL
+export EMAIL_SEND_INTERVAL=0
+recipients=$(psql -Atc "SELECT count(*) FROM users WHERE deleted_at IS NULL AND status = 1 AND email <> ''")
+out=$(BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD PATH="$WORK/shim:$PATH" \
+  python3 announce.py "CI maintenance notice" --type warning --email --subject "CI notice" --yes 2>&1) \
+  || { echo "$out"; fail "announce.py failed"; }
+echo "$out"
+expect_output "$out" "Emailed $recipients users."
+expect_sql "SELECT (value::json->0->>'content') || ' ' || (value::json->0->>'type') FROM options WHERE key = 'console_setting.announcements'" "CI maintenance notice warning"
+grep -l "CI notice" "$WORK"/mail/*.eml | xargs grep -lq "dormant@ci.test" || fail "announcement email not delivered"
+out=$(BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD python3 announce.py --list 2>&1)
+expect_output "$out" "1. [warning]"
+out=$(BASE_URL=$BASE_URL ADMIN_PASSWORD=$ADMIN_PASSWORD python3 announce.py --remove 1 2>&1)
+expect_output "$out" "Removed: CI maintenance notice"
+expect_sql "SELECT value FROM options WHERE key = 'console_setting.announcements'" "[]"
+
+step "recall.py: dormant users, unsubscribes and repeats"
+echo "OptOut@ci.test" > email-optout.txt
+cp content/recall-email.txt.example content/recall-email.txt
+recall() { PATH="$WORK/shim:$PATH" DOMAIN=api.ci.test python3 recall.py "$@" 2>&1; }
+out=$(recall) || { echo "$out"; fail "recall.py failed"; }
+echo "$out"
+expect_output "$out" "ci_dormant (id"
+expect_output "$out" "Nothing was sent."
+if grep -q "optout@ci.test" <<< "$out"; then fail "an unsubscribed address qualifies"; fi
+out=$(recall --send) || { echo "$out"; fail "recall.py --send failed"; }
+expect_output "$out" "Emailed 1 users."
+recall_mail=$(grep -l "We miss you" "$WORK"/mail/*.eml | xargs grep -l "dormant@ci.test")
+[ -n "$recall_mail" ] || fail "no recall email"
+grep -q '3.00 of credit left' "$recall_mail" || fail "recall email lacks the balance"
+grep -q 'reply with "unsubscribe"' "$recall_mail" || fail "recall email lacks the unsubscribe line"
+if grep -l "We miss you" "$WORK"/mail/*.eml | xargs grep -lq "optout@ci.test"; then
+  fail "an unsubscribed address was emailed"
+fi
+expect_output "$(recall --send)" "Nobody to email."
+
+step "backup.sh: request logs older than REQUEST_LOG_KEEP_DAYS"
+cutoff=$(( $(date +%s) - 300 * 86400 ))
+kept=$(psql -Atc "SELECT count(*) FROM logs WHERE created_at >= $cutoff")
+[ "$(psql -Atc "SELECT count(*) FROM logs WHERE created_at < $cutoff")" -gt 0 ] || fail "no old logs to prune"
+out=$(REQUEST_LOG_KEEP_DAYS=300 bash backup.sh prune-request-logs 2>&1)
+echo "$out"
+expect_output "$out" "request logs older than 300 days"
+expect_sql "SELECT count(*) FROM logs WHERE created_at < $cutoff" "0"
+expect_sql "SELECT count(*) FROM logs WHERE created_at >= $cutoff" "$kept"
 
 echo
 echo "All deployment checks passed."
