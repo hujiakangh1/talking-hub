@@ -18,7 +18,8 @@ Steps:
   5. Stripe, if its keys are given
   6. email (SMTP), email verification, Turnstile and the request rate limit, if given
   6b. user tiers: the markup of each group and, if given, its own rate limit
-  7. channel auto-disable and recovery; channel notices to ALERT_EMAIL, if given
+  7. channel auto-disable and recovery; channel notices to ALERT_EMAIL, if given;
+     the low-balance reminder users get by email, if LOW_BALANCE_REMINDER_USD is given
   8. invitation rewards, if given
   9. the pages in content/ (about, footer, user agreement, privacy policy, home),
      in each language of CONTENT_LANGUAGES
@@ -335,6 +336,24 @@ def configure_alerts(api, options):
         print("  !! No SMTP server is set, so the gateway cannot send these emails.")
 
 
+def configure_reminders(api, options):
+    # The gateway emails a user once when a charge takes their balance below the
+    # threshold, and again only after a top-up lifts it back above. Users can
+    # change the threshold or turn it off in their own settings.
+    usd = env("LOW_BALANCE_REMINDER_USD")
+    if not usd:
+        return
+    if float(usd) <= 0:
+        api.set_option("QuotaRemindEnabled", "false")
+        return
+    per_unit = float(options.get("QuotaPerUnit") or 500000)
+    api.set_option("QuotaRemindThreshold", str(int(float(usd) * per_unit)))
+    api.set_option("QuotaRemindEnabled", "true")
+    print(f"  users are emailed when their balance drops below ${float(usd):g}")
+    if not (env("SMTP_SERVER") or options.get("SMTPServer")):
+        print("  !! No SMTP server is set, so the gateway cannot send these emails.")
+
+
 def configure_invitations(api, options):
     inviter, invitee = env("INVITER_CREDIT_USD"), env("INVITEE_CREDIT_USD")
     if not (inviter or invitee):
@@ -430,8 +449,9 @@ def report_unpriced_models(api, options):
         print("  every listed model has a price")
 
 
-def main():
-    load_env_file()
+def sign_in(create_admin=False):
+    """Api for BASE_URL (or https://DOMAIN), signed in with ADMIN_ACCESS_TOKEN or
+    ADMIN_USER / ADMIN_PASSWORD (asked for when not set)."""
     base_url = env("BASE_URL") or (f"https://{env('DOMAIN')}" if env("DOMAIN") else "")
     if not base_url:
         fail("set BASE_URL (or DOMAIN in .env), e.g. BASE_URL=https://api.example.com")
@@ -442,8 +462,15 @@ def main():
     else:
         user = env("ADMIN_USER", "admin")
         password = env("ADMIN_PASSWORD") or getpass.getpass(f"Admin password for {user}: ")
-        setup_admin(api, user, password)
+        if create_admin:
+            setup_admin(api, user, password)
         login(api, user, password)
+    return api, base_url
+
+
+def main():
+    load_env_file()
+    api, base_url = sign_in(create_admin=True)
 
     print("Site settings")
     api.set_option("SystemName", env("SITE_NAME", "Talking Hub"))
@@ -460,6 +487,7 @@ def main():
     configure_tiers(api)
     print("Alerts")
     configure_alerts(api, options)
+    configure_reminders(api, options)
     print("Invitations")
     configure_invitations(api, options)
     print("Pages")

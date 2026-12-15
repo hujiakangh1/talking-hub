@@ -264,6 +264,109 @@ printf '%s\n' "*/5 * * * * root cd $(pwd) && ./monitor.py >> /var/log/talking-hu
 
 脚本只把密码的 bcrypt 哈希写进 `.env`，然后重启 Caddy。没设密码之前，页面谁都打不开。页面里有收入数据，请用至少 12 位的随机密码。
 
+## 模型与价格
+
+`models.py` 检查每个启用的渠道，只报告、不修改：
+
+- **新模型**：厂商新提供、渠道还没上架的模型，分成“已有价格”和“没有价格”两类；
+- **下架模型**：渠道上架了、厂商已不再提供的模型，请求会失败；
+- **没有价格的模型**：网关会拒绝这些请求；
+- **价格不一致**：和官方价格表（后台“上游倍率同步”用的那份，可用 `PRICE_SOURCE_URL` 换成别的）不同的价格。
+
+```bash
+./models.py
+```
+
+上架已有价格的新模型（指定模型，或全部）：
+
+```bash
+./models.py add gpt-4o
+```
+
+```bash
+./models.py add --all-priced
+```
+
+把价格改成官方价格（不指定模型时改全部不一致的）：
+
+```bash
+./models.py apply-prices
+```
+
+价格按网关内部的倍率比较，不是美元。按次计费的表达式类价格只报告，需要在后台修改。没有价格的新模型请先在后台“模型定价”里设好价格再上架。
+
+每周自动检查，有问题时发邮件到 `ALERT_EMAIL`：在后台给管理员生成一个访问令牌，勾选渠道管理的“查看”“操作”“编辑渠道路由”，以及系统设置的“查看”“编辑”（价格比较要用到），填到 `.env` 的 `MODELS_ACCESS_TOKEN`（只给 `models.py` 用，不影响 `bootstrap.py`）。然后在 `deploy` 目录下运行（每周一 10:17 检查）：
+
+```bash
+echo "17 10 * * 1 root cd $(pwd) && ./models.py --mail >> /var/log/talking-hub-models.log 2>&1" | sudo tee -a /etc/cron.d/talking-hub
+```
+
+## 容量
+
+`docker-compose.yml` 已经按 4 GB 内存的服务器调好：网关最多 150 个数据库连接，PostgreSQL 最多 200 个连接、1 GB 共享缓存。8 GB 内存的服务器可以把 `.env` 里的 `PG_SHARED_BUFFERS` 和 `PG_EFFECTIVE_CACHE_SIZE` 加倍。改完运行 `docker compose up -d`。
+
+`status.sh` 的 “Database” 一节显示数据库和请求日志的大小。请求日志每个请求一行，增长最快。设置 `REQUEST_LOG_KEEP_DAYS`（建议 365）后，每天备份成功后会删除更早的请求日志，分批删除，不会锁表。删除后，用户看不到更早的使用记录，日报也无法再查那些日期。立即删除一次：
+
+```bash
+docker compose run --rm backup prune-request-logs
+```
+
+### 压测
+
+`loadtest.py` 通过网关发送一批最小的请求（每个最多 5 个输出 Token），报告成功率、吞吐量和延迟。请求会真实计费，也算在这个 Key 的速率限制里，所以用一个单独的 Key 和最便宜的模型，并先把该用户的每分钟请求上限调高：
+
+```bash
+./loadtest.py --key sk-xxx --model gpt-4o-mini --requests 200 --concurrency 20
+```
+
+延迟大部分来自上游厂商。网关本身的瓶颈通常先出现在 CPU 和数据库连接上，压测时可以另开一个终端运行 `docker stats` 观察。
+
+## 用户通知
+
+### 余额不足提醒
+
+设置 `LOW_BALANCE_REMINDER_USD` 后运行 `./bootstrap.py`，用户余额第一次低于这个金额时，网关会给用户发一封提醒邮件（需要 SMTP）。用户也可以在个人设置里改成自己的提醒金额或方式。
+
+### 公告
+
+在控制台顶部的公告里发布一条（`--type` 可选 default、ongoing、success、warning、error）：
+
+```bash
+./announce.py "周六 02:00-03:00（新加坡时间）维护" --type warning
+```
+
+加 `--email` 会同时发给所有有邮箱的正常用户，确认人数后才发送。邮件只用于服务通知（维护、价格或条款变更），推广请用下面的 `recall.py`。查看和删除：
+
+```bash
+./announce.py --list
+```
+
+```bash
+./announce.py --remove 1
+```
+
+### 召回沉睡用户
+
+`recall.py` 给超过 `RECALL_INACTIVE_DAYS` 天（默认 30）没有用过 API 的用户发一封邮件，同一用户 `RECALL_REPEAT_DAYS` 天内只发一次。先准备邮件内容：
+
+```bash
+cp content/recall-email.txt.example content/recall-email.txt
+```
+
+第一行是标题，可以用 `{{SITE_NAME}}`、`{{DOMAIN}}`、`{{USERNAME}}`、`{{BALANCE_USD}}`。默认只列出会发给谁、预览邮件内容，不发送：
+
+```bash
+./recall.py
+```
+
+确认后发送：
+
+```bash
+./recall.py --send
+```
+
+每封邮件末尾都会附上退订说明。有人回复退订时，把邮箱加进 `email-optout.txt`（每行一个），以后不会再发。这是推广邮件，发送前请确认符合当地法律，例如新加坡《垃圾邮件控制法》要求标题加 “<ADV>”。
+
 ## 日常运维
 
 查看整体状态（容器、HTTPS、最近一次备份、磁盘、安全）。有问题时退出码非 0，可以放进监控：
@@ -344,6 +447,6 @@ sudo ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
 改动 `deploy/` 的 PR 会自动运行 GitHub Actions 的 “Deploy scripts” 工作流：
 
 - **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）；`ci/caddy-test.sh` 启动真实的 Caddy 容器，检查安全响应头、`/ops/` 在设密码前打不开，以及 `ops-password.sh` 设置的密码能用；`ci/status-test.sh` 用假的 docker、ufw、sshd 等命令检查 `status.sh` 能发现各种安全问题。
-- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含用户分级、中英文页面、重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果（含按等级的成本和升级提醒）、成本告警和运维面板、`monitor.py` 发信。`update.sh`、`restore.sh`、`harden.sh` 依赖 Docker 或真实服务器，不在测试范围内。
+- **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含用户分级、中英文页面、重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果（含按等级的成本和升级提醒）、成本告警和运维面板、`monitor.py` 发信；再接一个模拟的 OpenAI 兼容上游，检查 `models.py` 发现新模型、上架和同步价格，`loadtest.py` 通过网关压测，`announce.py` 发布公告和邮件，`recall.py` 的召回、退订和不重复发送，以及请求日志清理。`update.sh`、`restore.sh`、`harden.sh` 依赖 Docker 或真实服务器，不在测试范围内。
 
 本地也可以运行，需要的环境写在 `ci/integration.sh` 开头。
