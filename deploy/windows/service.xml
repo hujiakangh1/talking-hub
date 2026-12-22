@@ -1,0 +1,21 @@
+<!-- WinSW configuration. install.ps1 fills in {{SERVICE_NAME}}. -->
+<service>
+  <id>{{SERVICE_NAME}}</id>
+  <name>{{SERVICE_NAME}}</name>
+  <description>Talking Hub AI gateway</description>
+  <executable>%BASE%\new-api.exe</executable>
+  <arguments>--log-dir "%BASE%\logs"</arguments>
+  <!-- The gateway reads .env and keeps its SQLite database here. -->
+  <workingdirectory>%BASE%\data</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <!-- On stop the gateway gets Ctrl+C and lets running requests finish for up
+       to SHUTDOWN_TIMEOUT_SECONDS; it is killed after stoptimeout. -->
+  <env name="SHUTDOWN_TIMEOUT_SECONDS" value="20"/>
+  <stoptimeout>45 sec</stoptimeout>
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>20480</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>
