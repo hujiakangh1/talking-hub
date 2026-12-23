@@ -12,7 +12,11 @@ Jenkins 每 2 分钟检查一次 `main` 分支。有新提交时，它在服务�
 - Go 1.26 或以上
 - Bun 1.4.4。请安装到所有用户都能访问的目录，并加到**系统** `PATH`。Bun 默认装在当前用户目录下，Jenkins 找不到。
 
-Jenkins 要能停止和启动服务。Windows 版 Jenkins 默认用 `LocalSystem` 账号运行，权限足够；换成其他账号时，该账号必须是管理员。
+Windows 版 Jenkins 默认用 `LocalSystem` 账号运行，发布所需的权限足够。用非管理员账号运行时，要给它以下权限（`install.ps1` 仍由管理员运行）：
+
+- 查询、启动和停止 `talking-hub` 服务；
+- 修改 `C:\talking-hub\new-api.exe` 和 `C:\talking-hub\releases\`；
+- 读取 `C:\talking-hub\data\.env`（发布脚本从里面读取端口）。
 
 ## 2. 安装服务
 

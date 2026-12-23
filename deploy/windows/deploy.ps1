@@ -2,7 +2,7 @@
 # If it does not, the previous exe is put back and the script fails.
 #   .\deploy\windows\deploy.ps1 -ExePath build\new-api.exe
 # To go back by hand, pass a file from C:\talking-hub\releases as -ExePath.
-# Must run with administrator rights. Never touches data\ (settings, database).
+# Needs the rights listed in README.md. Never touches data\ (settings, database).
 param(
     [Parameter(Mandatory = $true)][string]$ExePath,
     [string]$InstallDir = 'C:\talking-hub',
@@ -17,12 +17,13 @@ $dataDir = Join-Path $InstallDir 'data'
 $releaseDir = Join-Path $InstallDir 'releases'
 $current = Join-Path $InstallDir 'new-api.exe'
 
-# The version an exe will report in /api/status. Also proves that it runs here.
+# The version an exe will report in /api/status; empty for one built without a
+# version. Also proves that it runs here.
 function Get-ExeVersion([string]$Path) {
     Push-Location $dataDir
     try {
         $version = & $Path --version | Select-Object -Last 1
-        if ($LASTEXITCODE -ne 0 -or -not $version) { throw "$Path --version failed" }
+        if ($LASTEXITCODE -ne 0 -or $null -eq $version) { throw "$Path --version failed" }
         return $version.Trim()
     } finally {
         Pop-Location
@@ -80,7 +81,8 @@ Write-Host "Deploying $newVersion"
 $backup = $null
 if (Test-Path $current) {
     $oldVersion = Get-ExeVersion $current
-    $backup = Join-Path $releaseDir ('{0:yyyyMMdd-HHmmss}_{1}.exe' -f (Get-Date), $oldVersion)
+    $label = if ($oldVersion) { $oldVersion } else { 'unversioned' }
+    $backup = Join-Path $releaseDir ('{0:yyyyMMdd-HHmmss}_{1}.exe' -f (Get-Date), $label)
     Copy-Item $current $backup
 }
 
