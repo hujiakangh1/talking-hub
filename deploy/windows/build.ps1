@@ -1,6 +1,6 @@
 # Builds the frontend and the gateway into one Windows exe.
 #   .\deploy\windows\build.ps1 -Output build\new-api.exe
-# Needs Git, Bun and Go on PATH.
+# Needs Git, Bun and Go on PATH. GitHub runs it for every commit on main.
 param(
     [Parameter(Mandatory = $true)][string]$Output
 )

@@ -140,3 +140,15 @@ jobs:
       - name: Run deploy/ci/windows-test.ps1
         shell: powershell
         run: .\deploy\ci\windows-test.ps1
+
+  windows-download:
+    name: Windows build download
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Run deploy/ci/windows-download-test.ps1
+        shell: powershell
+        run: .\deploy\ci\windows-download-test.ps1
