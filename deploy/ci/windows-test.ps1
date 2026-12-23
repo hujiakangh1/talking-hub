@@ -33,9 +33,7 @@ function Get-RunningVersion {
 
 function Build-Go([string]$Package, [string]$Output, [string]$Version) {
     $env:CGO_ENABLED = '0'
-    $goArgs = @('build', '-o', $Output)
-    if ($Version) { $goArgs += @('-ldflags', "-X github.com/QuantumNous/new-api/common.Version=$Version") }
-    & go @goArgs $Package
+    & go build -o $Output -ldflags "-X github.com/QuantumNous/new-api/common.Version=$Version" $Package
     if ($LASTEXITCODE -ne 0) { throw "go build failed for $Package" }
 }
 
@@ -51,9 +49,10 @@ try {
     $sha = & git rev-parse --short HEAD
     Assert ($firstVersion -like "*-$sha") "the exe reports its commit ($firstVersion)"
 
-    # The frontend is built now, so only the version differs in this one.
+    # The frontend is built now, so only the version differs in this one. It has
+    # none, like a gateway that was built by hand before Jenkins took over.
     $second = Join-Path $work 'second.exe'
-    Build-Go '.' $second 'second'
+    Build-Go '.' $second ''
 
     # Reports a version but exits at once when run as the gateway.
     $crashSource = Join-Path $work 'crash.go'
@@ -112,7 +111,7 @@ func main() {
 
     Write-Host '=== second deploy'
     Assert ((Invoke-Deploy $second) -eq 0) 'the deploy succeeds'
-    Assert ((Get-RunningVersion) -eq 'second') 'the new version answers'
+    Assert ((Get-RunningVersion) -eq '') 'the new version answers'
     $logs = Get-ChildItem (Join-Path $installDir 'logs') -File | Get-Content
     Assert ($logs -match 'server exited') 'the gateway was shut down cleanly, not killed'
 
@@ -121,13 +120,14 @@ func main() {
     Assert ($null -ne $backup) 'the replaced version is kept in releases\'
     Assert ((Invoke-Deploy $backup.FullName) -eq 0) 'deploying a kept release succeeds'
     Assert ((Get-RunningVersion) -eq $firstVersion) 'the old version answers'
+    Assert (Test-Path (Join-Path $installDir 'releases\*_unversioned.exe')) 'an exe without a version is kept too'
     Assert ((Invoke-Deploy $second) -eq 0) 'another deploy succeeds'
     Assert (@(Get-ChildItem (Join-Path $installDir 'releases')).Count -eq 2) 'only the newest releases are kept'
 
     Write-Host '=== install.ps1 again on a live installation'
     Assert ((Invoke-Script 'install.ps1' $installArgs) -eq 0) 'install.ps1 succeeds again'
     Assert ((Get-FileHash $envFile).Hash -eq $envHash) '.env is unchanged'
-    Assert ((Get-RunningVersion) -eq 'second') 'the gateway is still running'
+    Assert ((Get-RunningVersion) -eq '') 'the gateway is still running'
     Write-Host 'All Windows deployment tests passed.'
 } catch {
     Write-Host "$_"
