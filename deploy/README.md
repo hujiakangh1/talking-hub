@@ -68,7 +68,7 @@ docker compose up -d --build
 脚本会提示输入管理员密码（用户名默认 `admin`，可用 `ADMIN_USER=xxx ./bootstrap.py` 指定）。它会：
 
 1. 站点还没初始化时，用这个密码创建管理员；
-2. 设置站点名称和服务器地址；
+2. 设置站点名称、Logo（默认用 `web/public/talking-hub-logo.png`，要换成别的图片就在 `.env` 里把 `SITE_LOGO` 设为完整 URL）和服务器地址；
 3. 为 `.env` 里填了 Key 的每家厂商建一个渠道，上架这个 Key 能用、且有内置价格的全部模型；没有内置价格的模型会列出来，不上架；
 4. 设置新用户赠送额度和充值金额档位（填了才设）；
 5. 配置 Stripe（填了才设）；

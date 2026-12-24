@@ -95,6 +95,7 @@ expect_output "$out" "Payments stay hidden until an admin confirms the complianc
 expect_output "$out" "channel notices for the admin go to ops@ci.test"
 expect_output "$out" "listed models have no price and will refuse requests: ci-unpriced-model"
 expect_output "$out" "The admin account signs in with a password alone"
+expect_sql "SELECT value FROM options WHERE key = 'Logo'" "$BASE_URL/talking-hub-logo.png"
 expect_sql "SELECT value FROM options WHERE key = 'GroupRatio'" '{"default": 1.2, "vip": 1.1, "svip": 1.05}'
 expect_sql "SELECT value FROM options WHERE key = 'UserUsableGroups'" '{"default": "Default group"}'
 expect_sql "SELECT value FROM options WHERE key = 'QuotaRemindThreshold'" "1000000"
