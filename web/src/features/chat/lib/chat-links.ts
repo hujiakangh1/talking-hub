@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { API_KEY_STATUS } from '@/features/keys/constants'
 
-export type ChatLinkType = 'web' | 'custom-protocol' | 'fluent'
+export type ChatLinkType = 'web' | 'custom-protocol' | 'fluent' | 'cc-switch'
 
 export type ChatPreset = {
   id: string
@@ -80,6 +80,10 @@ export function detectChatLinkType(url: string): ChatLinkType {
   }
   if (url.toLowerCase().startsWith('fluent')) {
     return 'fluent'
+  }
+  // A bare marker, not a link: the import link also needs an app and a model.
+  if (url.toLowerCase() === 'ccswitch') {
+    return 'cc-switch'
   }
   return 'custom-protocol'
 }

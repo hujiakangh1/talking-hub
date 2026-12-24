@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useLocation } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { ExternalLink, Loader2, ChevronRight } from 'lucide-react'
 import { useMemo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -48,6 +48,7 @@ import {
   resolveChatUrl,
   type ChatPreset,
 } from '@/features/chat/lib/chat-links'
+import { CCSwitchDialog } from '@/features/keys/components/dialogs/cc-switch-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { normalizeHref } from '../lib/url-utils'
@@ -165,6 +166,8 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
   const href = useLocation({ select: (location) => location.href })
   const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null)
   const loadingPresetIdRef = useRef<string | null>(null)
+  const [ccSwitchKey, setCcSwitchKey] = useState<string | null>(null)
+  const navigate = useNavigate()
 
   const visiblePresets = useMemo(
     () => chatPresets.filter((preset) => preset.type !== 'fluent'),
@@ -175,8 +178,9 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
     async (preset: ChatPreset) => {
       if (preset.type === 'web') return
 
-      const needsKey = chatLinkRequiresApiKey(preset.url)
-      let activeKey: string | undefined
+      const needsKey =
+        preset.type === 'cc-switch' || chatLinkRequiresApiKey(preset.url)
+      let activeKey: string | null = null
 
       if (needsKey && loadingPresetIdRef.current) {
         toast.info(t('Preparing your chat link, please try again in a moment.'))
@@ -201,11 +205,33 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
           loadingPresetIdRef.current = null
           setLoadingPresetId(null)
         }
+
+        if (!activeKey) {
+          toast.error(
+            t('No enabled API keys found. Create or enable one first.'),
+            {
+              action: {
+                label: t('Go to API Keys'),
+                onClick: () => {
+                  setOpenMobile(false)
+                  void navigate({ to: '/keys' })
+                },
+              },
+            }
+          )
+          return
+        }
+      }
+
+      if (preset.type === 'cc-switch') {
+        // Keep the mobile sidebar open: closing it unmounts the dialog.
+        setCcSwitchKey(activeKey)
+        return
       }
 
       const url = resolveChatUrl({
         template: preset.url,
-        apiKey: needsKey ? activeKey : undefined,
+        apiKey: activeKey ?? undefined,
         serverAddress,
       })
 
@@ -219,7 +245,7 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
       window.open(url, '_blank', 'noopener')
       setOpenMobile(false)
     },
-    [serverAddress, setOpenMobile, t]
+    [navigate, serverAddress, setOpenMobile, t]
   )
 
   const normalizedHref = normalizeHref(href)
@@ -228,6 +254,18 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
   if (visiblePresets.length === 0) {
     return null
   }
+
+  const ccSwitchDialog = (
+    <CCSwitchDialog
+      open={ccSwitchKey !== null}
+      onOpenChange={(open) => {
+        if (open) return
+        setCcSwitchKey(null)
+        setOpenMobile(false)
+      }}
+      tokenKey={ccSwitchKey ?? ''}
+    />
+  )
 
   // Collapsed state on non-mobile - render dropdown menu
   if (state === 'collapsed' && !isMobile) {
@@ -252,6 +290,7 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {ccSwitchDialog}
       </SidebarMenuItem>
     )
   }
@@ -286,6 +325,7 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
           ))}
         </SidebarMenuSub>
       </CollapsibleContent>
+      {ccSwitchDialog}
     </Collapsible>
   )
 }

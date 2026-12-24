@@ -21,13 +21,11 @@ import { t } from 'i18next'
 
 import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
 import { API_KEY_STATUS } from '@/features/keys/constants'
-import {
-  requireServerSuccess,
-  createServerError,
-} from '@/lib/server-error-message'
+import { createServerError } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-export async function fetchActiveChatKey() {
+/** Returns null when the user has no enabled API key. */
+export async function fetchActiveChatKey(): Promise<string | null> {
   const result = await getApiKeys({ p: 1, size: 50 })
   if (!result.success) {
     throw createServerError(result, t('Failed to load API keys'))
@@ -35,9 +33,7 @@ export async function fetchActiveChatKey() {
 
   const items = result.data?.items ?? []
   const active = items.find((item) => item.status === API_KEY_STATUS.ENABLED)
-  if (!active) {
-    throw new Error('No enabled API keys found. Create or enable one first.')
-  }
+  if (!active) return null
 
   const keyResult = await fetchTokenKey(active.id)
   if (!keyResult.success || !keyResult.data?.key) {
@@ -55,9 +51,10 @@ export function useActiveChatKey(enabled: boolean) {
 
   return useQuery({
     queryKey: ['chat-active-key', userId],
-    queryFn: async () => requireServerSuccess(await fetchActiveChatKey()),
+    queryFn: fetchActiveChatKey,
     enabled: enabled && Boolean(userId),
-    staleTime: 5 * 60 * 1000,
+    // Look again after the user creates or enables a key.
+    staleTime: (query) => (query.state.data ? 5 * 60 * 1000 : 0),
     gcTime: 10 * 60 * 1000,
   })
 }
