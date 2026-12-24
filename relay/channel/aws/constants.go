@@ -3,15 +3,6 @@ package aws
 import "strings"
 
 var awsModelIDMap = map[string]string{
-	"claude-3-sonnet-20240229":   "anthropic.claude-3-sonnet-20240229-v1:0",
-	"claude-3-opus-20240229":     "anthropic.claude-3-opus-20240229-v1:0",
-	"claude-3-haiku-20240307":    "anthropic.claude-3-haiku-20240307-v1:0",
-	"claude-3-5-sonnet-20240620": "anthropic.claude-3-5-sonnet-20240620-v1:0",
-	"claude-3-5-sonnet-20241022": "anthropic.claude-3-5-sonnet-20241022-v2:0",
-	"claude-3-5-haiku-20241022":  "anthropic.claude-3-5-haiku-20241022-v1:0",
-	"claude-3-7-sonnet-20250219": "anthropic.claude-3-7-sonnet-20250219-v1:0",
-	"claude-sonnet-4-20250514":   "anthropic.claude-sonnet-4-20250514-v1:0",
-	"claude-opus-4-20250514":     "anthropic.claude-opus-4-20250514-v1:0",
 	"claude-opus-4-1-20250805":   "anthropic.claude-opus-4-1-20250805-v1:0",
 	"claude-sonnet-4-5-20250929": "anthropic.claude-sonnet-4-5-20250929-v1:0",
 	"claude-sonnet-4-6":          "anthropic.claude-sonnet-4-6",
@@ -36,48 +27,9 @@ var awsModelIDMap = map[string]string{
 	"nova-pro-v1:0":   "amazon.nova-pro-v1:0",
 }
 
-// Claude models from Sonnet 4.5 on have no apac profile. They have jp and au
-// ones, for some models only.
+// Claude models have no apac profile. Some have jp and au ones.
 // https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
 var awsModelCanCrossRegionMap = map[string]map[string]bool{
-	"anthropic.claude-3-sonnet-20240229-v1:0": {
-		"us": true,
-		"eu": true,
-		"ap": true,
-	},
-	"anthropic.claude-3-opus-20240229-v1:0": {
-		"us": true,
-	},
-	"anthropic.claude-3-haiku-20240307-v1:0": {
-		"us": true,
-		"eu": true,
-		"ap": true,
-	},
-	"anthropic.claude-3-5-sonnet-20240620-v1:0": {
-		"us": true,
-		"eu": true,
-		"ap": true,
-	},
-	"anthropic.claude-3-5-sonnet-20241022-v2:0": {
-		"us": true,
-		"ap": true,
-	},
-	"anthropic.claude-3-5-haiku-20241022-v1:0": {
-		"us": true,
-	},
-	"anthropic.claude-3-7-sonnet-20250219-v1:0": {
-		"us": true,
-		"ap": true,
-		"eu": true,
-	},
-	"anthropic.claude-sonnet-4-20250514-v1:0": {
-		"us": true,
-		"ap": true,
-		"eu": true,
-	},
-	"anthropic.claude-opus-4-20250514-v1:0": {
-		"us": true,
-	},
 	"anthropic.claude-opus-4-1-20250805-v1:0": {
 		"us": true,
 	},
