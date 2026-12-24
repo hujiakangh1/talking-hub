@@ -21,7 +21,8 @@ const (
 	AuditCategoryAccessToken = "access_token"
 )
 
-// AuditLog is retained independently of usage logs and their cleanup/TTL policy.
+// AuditLog is retained independently of usage logs and their cleanup/TTL policy;
+// it has its own retention setting.
 // TokenRef identifies a PAT generation without storing its bearer credential.
 type AuditLog struct {
 	Id         int        `json:"id"`
@@ -244,6 +245,12 @@ func GetUserAccessTokenStatus(userId int) (*UserAccessTokenStatus, error) {
 	status.LastUsedAt = &latest.CreatedAt
 	status.LastUsedIp = latest.Ip
 	return status, nil
+}
+
+// DeleteOldAuditLogBatch deletes up to limit audit logs created before
+// targetTimestamp and returns how many it deleted.
+func DeleteOldAuditLogBatch(ctx context.Context, targetTimestamp int64, limit int) (int64, error) {
+	return deleteOldLogRows(ctx, &AuditLog{}, "audit_logs", targetTimestamp, limit)
 }
 
 // MigrateAuditLogs also supports independently configured ClickHouse log stores.

@@ -1224,6 +1224,11 @@ func TestIndependentAuditLogStores(t *testing.T) {
 					require.NoError(t, model.LOG_DB.Raw("SHOW CREATE TABLE logs").Scan(&create).Error)
 					assert.Contains(t, strings.ToUpper(create), "TTL")
 				}
+				_, err = model.DeleteOldAuditLogBatch(context.Background(), time.Now().Unix()+1, 100)
+				require.NoError(t, err)
+				var auditCount int64
+				require.NoError(t, model.LOG_DB.Model(&model.AuditLog{}).Count(&auditCount).Error)
+				assert.Zero(t, auditCount)
 			})
 		}
 	}

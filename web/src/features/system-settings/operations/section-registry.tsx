@@ -110,6 +110,10 @@ const OPERATIONS_SECTIONS = [
             settings['log_setting.max_range_days'] ?? 365,
           'system_task_setting.retention_days':
             settings['system_task_setting.retention_days'] ?? 30,
+          'system_task_setting.usage_log_retention_days':
+            settings['system_task_setting.usage_log_retention_days'] ?? 0,
+          'system_task_setting.audit_log_retention_days':
+            settings['system_task_setting.audit_log_retention_days'] ?? 0,
         }}
       />
     ),

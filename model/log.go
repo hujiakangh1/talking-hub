@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm.DB, error) {
@@ -782,37 +783,48 @@ func CountOldLog(ctx context.Context, targetTimestamp int64) (int64, error) {
 }
 
 func DeleteOldLogBatch(ctx context.Context, targetTimestamp int64, limit int) (int64, error) {
+	return deleteOldLogRows(ctx, &Log{}, "logs", targetTimestamp, limit)
+}
+
+// deleteOldLogRows deletes up to limit rows of a log database table created
+// before targetTimestamp and returns how many it deleted. ClickHouse deletes
+// all of them at once.
+func deleteOldLogRows(ctx context.Context, row any, table string, targetTimestamp int64, limit int) (int64, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	if nil != ctx.Err() {
-		return 0, ctx.Err()
-	}
+	db := LOG_DB.WithContext(ctx)
 
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		// ClickHouse DELETE is a heavy mutation that rewrites data parts, so
 		// per-batch mutations would be pathologically slow. Remove all matching
 		// rows in a single synchronous mutation regardless of limit; the reported
 		// count lets the caller's progress loop complete in one pass.
-		total, err := CountOldLog(ctx, targetTimestamp)
-		if err != nil {
+		var total int64
+		if err := db.Model(row).Where("created_at < ?", targetTimestamp).Count(&total).Error; err != nil {
 			return 0, err
 		}
 		if total == 0 {
 			return 0, nil
 		}
-		if err := LOG_DB.WithContext(ctx).Exec(
-			"ALTER TABLE logs DELETE WHERE created_at < ? SETTINGS mutations_sync = 1",
-			targetTimestamp,
+		if err := db.Exec(
+			"ALTER TABLE ? DELETE WHERE created_at < ? SETTINGS mutations_sync = 1",
+			clause.Table{Name: table}, targetTimestamp,
 		).Error; err != nil {
 			return 0, err
 		}
 		return total, nil
 	}
 
-	result := LOG_DB.WithContext(ctx).Where("created_at < ?", targetTimestamp).Limit(limit).Delete(&Log{})
-	if nil != result.Error {
-		return 0, result.Error
+	// SQLite and PostgreSQL ignore LIMIT on DELETE and would remove every
+	// matching row in one long write: read the ids, then delete them.
+	var ids []int
+	if err := db.Model(row).Where("created_at < ?", targetTimestamp).Order("created_at").Limit(limit).Pluck("id", &ids).Error; err != nil {
+		return 0, err
 	}
-	return result.RowsAffected, nil
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	result := db.Where("id IN ?", ids).Delete(row)
+	return result.RowsAffected, result.Error
 }

@@ -52,6 +52,8 @@ const defaultOperationsSettings: OperationsSettings = {
   'log_setting.user_export_enabled': true,
   'log_setting.max_range_days': 365,
   'system_task_setting.retention_days': 30,
+  'system_task_setting.usage_log_retention_days': 0,
+  'system_task_setting.audit_log_retention_days': 0,
   'performance_setting.disk_cache_enabled': false,
   'performance_setting.disk_cache_threshold_mb': 10,
   'performance_setting.disk_cache_max_size_mb': 1024,
