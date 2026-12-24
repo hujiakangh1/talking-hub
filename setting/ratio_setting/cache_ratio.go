@@ -34,6 +34,13 @@ var defaultCacheRatio = map[string]float64{
 	"gpt-4.1":                             0.25,
 	"gpt-4.1-mini":                        0.25,
 	"gpt-4.1-nano":                        0.25,
+	"gpt-4.1-2025-04-14":                  0.25,
+	"gpt-4.1-mini-2025-04-14":             0.25,
+	"gpt-4.1-nano-2025-04-14":             0.25,
+	"o4-mini":                             0.25,
+	"o4-mini-2025-04-16":                  0.25,
+	"gemini-2.5-pro-thinking-*":           0.1,
+	"gemini-2.5-flash-thinking-*":         0.1,
 	"gpt-5":                               0.1,
 	"gpt-5-2025-08-07":                    0.1,
 	"gpt-5-chat-latest":                   0.1,
@@ -86,9 +93,6 @@ var defaultCacheRatio = map[string]float64{
 }
 
 var defaultCreateCacheRatio = map[string]float64{
-	"gpt-5.6-sol":                         1.25,
-	"gpt-5.6-terra":                       1.25,
-	"gpt-5.6-luna":                        1.25,
 	"claude-3-sonnet-20240229":            1.25,
 	"claude-3-opus-20240229":              1.25,
 	"claude-3-haiku-20240307":             1.25,
