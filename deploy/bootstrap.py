@@ -12,7 +12,7 @@ are written again, channels that already exist (same name) are left alone.
 
 Steps:
   1. create the root admin if the instance is not set up yet
-  2. site name and server address
+  2. site name, logo and server address
   3. one channel per provider key given (DeepSeek, OpenAI, Anthropic, Gemini)
   4. new-user credit and top-up amounts, if given
   5. Stripe, if its keys are given
@@ -474,6 +474,7 @@ def main():
 
     print("Site settings")
     api.set_option("SystemName", env("SITE_NAME", "Talking Hub"))
+    api.set_option("Logo", env("SITE_LOGO", f"{base_url}/talking-hub-logo.png"))
     api.set_option("ServerAddress", base_url)
 
     options = {o["key"]: o["value"] for o in api.ok("GET", "/api/option/")}

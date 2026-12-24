@@ -110,6 +110,10 @@ powershell -ExecutionPolicy Bypass -File C:\talking-hub\ops\restore.ps1 -File C:
 
 脚本会先检查备份文件，停止网关，把当前数据另存到 `backups\`，再替换数据库并启动网关。SQLite 的当前数据存在 `before-restore-` 开头的文件夹里，不会自动删除，确认没问题后请手动删掉。
 
+## 设置站点 Logo
+
+`web/public/talking-hub-logo.png` 随 exe 一起发布。发布后在管理后台的系统设置里，把 **Logo URL** 设为 `https://你的域名/talking-hub-logo.png` 并保存，只需设置一次。
+
 ## 日常操作
 
 发布时网关会先等正在进行的请求结束，最多等 20 秒，这段时间不接受新请求。
