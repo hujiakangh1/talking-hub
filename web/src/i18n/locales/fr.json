@@ -4303,6 +4303,7 @@
     "No messages yet": "Pas encore de messages",
     "No missing models found.": "Aucun modèle manquant trouvé.",
     "No model found.": "Aucun modèle trouvé.",
+    "No model is ready. Wait for models to load or select a model.": "Aucun modèle n'est prêt. Attendez la fin du chargement des modèles ou sélectionnez un modèle.",
     "No model mappings configured. Click \"Add Mapping\" to get started.": "Aucun mappage de modèle configuré. Cliquez sur « Ajouter un mappage » pour commencer.",
     "No model price changes to save": "Aucun changement de prix de modèle à sauvegarder",
     "No models available": "Aucun modèle disponible",

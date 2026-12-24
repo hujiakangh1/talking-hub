@@ -46,6 +46,7 @@ interface PlaygroundInputProps {
   modelValue: string
   onModelChange: (value: string) => void
   isModelLoading?: boolean
+  isModelReady: boolean
   groups: GroupOption[]
   groupValue: string
   onGroupChange: (value: string) => void
@@ -72,6 +73,7 @@ export function PlaygroundInput({
   modelValue,
   onModelChange,
   isModelLoading = false,
+  isModelReady,
   groups,
   groupValue,
   onGroupChange,
@@ -85,7 +87,10 @@ export function PlaygroundInput({
   const [text, setText] = useState('')
 
   const handleSubmit = (message: PromptInputMessage) => {
-    const submittableText = getSubmittableInputText(message, disabled)
+    const submittableText = getSubmittableInputText(
+      message,
+      disabled || !isModelReady
+    )
 
     if (!submittableText) return
     onSubmit(submittableText)
@@ -118,6 +123,7 @@ export function PlaygroundInput({
             groupValue={groupValue}
             isGenerating={isGenerating}
             isModelLoading={isModelLoading}
+            isModelReady={isModelReady}
             models={models}
             modelValue={modelValue}
             onGroupChange={onGroupChange}

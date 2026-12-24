@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import {
   appendUserMessagePair,
@@ -27,6 +29,7 @@ import {
 import type { Message } from '../types'
 
 type UsePlaygroundConversationOptions = {
+  isModelReady: boolean
   messages: Message[]
   updateMessages: (
     updater: Message[] | ((prev: Message[]) => Message[])
@@ -35,32 +38,49 @@ type UsePlaygroundConversationOptions = {
 }
 
 export function usePlaygroundConversation({
+  isModelReady,
   messages,
   updateMessages,
   sendChat,
 }: UsePlaygroundConversationOptions) {
+  const { t } = useTranslation()
   const [editingMessageKey, setEditingMessageKey] = useState<string | null>(
     null
   )
 
+  // Every path that sends a request must pass this check before it changes the
+  // conversation, so a blocked request never discards existing messages.
+  const ensureModelReady = useCallback((): boolean => {
+    if (!isModelReady) {
+      toast.warning(
+        t('No model is ready. Wait for models to load or select a model.')
+      )
+    }
+    return isModelReady
+  }, [isModelReady, t])
+
   const handleSendMessage = useCallback(
     (text: string) => {
+      if (!ensureModelReady()) return
+
       const nextMessages = appendUserMessagePair(messages, text)
       updateMessages(nextMessages)
       sendChat(nextMessages)
     },
-    [messages, updateMessages, sendChat]
+    [messages, updateMessages, sendChat, ensureModelReady]
   )
 
   const handleRegenerateMessage = useCallback(
     (message: Message) => {
+      if (!ensureModelReady()) return
+
       const nextMessages = createRegeneratedMessages(messages, message.key)
       if (!nextMessages) return
 
       updateMessages(nextMessages)
       sendChat(nextMessages)
     },
-    [messages, updateMessages, sendChat]
+    [messages, updateMessages, sendChat, ensureModelReady]
   )
 
   const handleEditMessage = useCallback((message: Message) => {
@@ -76,6 +96,7 @@ export function usePlaygroundConversation({
   const applyEdit = useCallback(
     (newContent: string, shouldSubmit: boolean) => {
       if (!editingMessageKey) return
+      if (shouldSubmit && !ensureModelReady()) return
 
       const editResult = applyMessageEdit(
         messages,
@@ -92,7 +113,7 @@ export function usePlaygroundConversation({
         sendChat(editResult.messages)
       }
     },
-    [editingMessageKey, messages, updateMessages, sendChat]
+    [editingMessageKey, messages, updateMessages, sendChat, ensureModelReady]
   )
 
   const handleDeleteMessage = useCallback(

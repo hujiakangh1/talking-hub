@@ -142,7 +142,13 @@ export function usePlaygroundOptions({
     }
   }, [groupsData, currentGroup, setGroups, updateConfig])
 
+  // Read the query result of the current group: the shared model list can still
+  // hold the previous group's models while a new list loads.
+  const isModelReady =
+    modelsData?.some((model) => model.value === currentModel) ?? false
+
   return {
     isLoadingModels,
+    isModelReady,
   }
 }

@@ -32,6 +32,7 @@ type PlaygroundInputControlsProps = {
   groupValue: string
   isGenerating?: boolean
   isModelLoading?: boolean
+  isModelReady: boolean
   models: ModelOption[]
   modelValue: string
   onGroupChange: (value: string) => void
@@ -47,6 +48,7 @@ export function PlaygroundInputControls({
   groupValue,
   isGenerating,
   isModelLoading = false,
+  isModelReady,
   models,
   modelValue,
   onGroupChange,
@@ -63,7 +65,7 @@ export function PlaygroundInputControls({
       hasStopHandler: Boolean(onStop),
       isGenerating,
       isModelLoading,
-      models,
+      isModelReady,
       text,
     })
 

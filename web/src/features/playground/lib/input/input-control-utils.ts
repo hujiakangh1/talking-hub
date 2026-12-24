@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { GroupOption, ModelOption } from '../../types'
+import type { GroupOption } from '../../types'
 
 type InputControlStateOptions = {
   disabled?: boolean
@@ -24,7 +24,7 @@ type InputControlStateOptions = {
   hasStopHandler: boolean
   isGenerating?: boolean
   isModelLoading?: boolean
-  models: ModelOption[]
+  isModelReady: boolean
   text: string
 }
 
@@ -55,13 +55,11 @@ export function getInputControlState({
   hasStopHandler,
   isGenerating,
   isModelLoading,
-  models,
+  isModelReady,
   text,
 }: InputControlStateOptions): InputControlState {
-  const hasModels = models.length > 0
-
   return {
-    canSubmit: !disabled && hasModels && text.trim().length > 0,
+    canSubmit: !disabled && isModelReady && text.trim().length > 0,
     isSelectorDisabled: disabled || isModelLoading || groups.length === 0,
     shouldShowStop: Boolean(isGenerating && hasStopHandler),
   }

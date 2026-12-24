@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { PREFERRED_MODEL_FAMILY } from '../../constants'
 import type { GroupOption, ModelOption } from '../../types'
 
 export function getModelFallback(
@@ -28,7 +29,11 @@ export function getModelFallback(
     return null
   }
 
-  return models[0].value
+  const preferredModel = models.find((model) =>
+    model.value.toLowerCase().includes(PREFERRED_MODEL_FAMILY)
+  )
+
+  return (preferredModel ?? models[0]).value
 }
 
 export function shouldClearModelForGroup(
