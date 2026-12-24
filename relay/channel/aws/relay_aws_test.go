@@ -1050,6 +1050,37 @@ func TestAWSClaudeMappingUsesSupportedRegionProfile(t *testing.T) {
 	}
 }
 
+// https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.html
+func TestAWSNovaMappingUsesSupportedRegionProfile(t *testing.T) {
+	for _, test := range []struct {
+		model, region, want string
+	}{
+		{"nova-micro-v1:0", "ap-southeast-1", "apac.amazon.nova-micro-v1:0"},
+		{"nova-lite-v1:0", "ap-northeast-2", "apac.amazon.nova-lite-v1:0"},
+		{"nova-pro-v1:0", "ap-northeast-1", "apac.amazon.nova-pro-v1:0"},
+		{"nova-pro-v1:0", "ap-southeast-2", "apac.amazon.nova-pro-v1:0"},
+		{"nova-pro-v1:0", "us-east-1", "us.amazon.nova-pro-v1:0"},
+		{"nova-pro-v1:0", "eu-west-1", "eu.amazon.nova-pro-v1:0"},
+		// Sonic never had an apac profile.
+		{"nova-sonic-v1:0", "ap-northeast-1", "amazon.nova-sonic-v1:0"},
+	} {
+		t.Run(test.model+"/"+test.region, func(t *testing.T) {
+			info := newMantleTestInfo()
+			info.ChannelOtherSettings.AwsApiType = dto.AwsApiTypeInvokeModel
+			info.ApiKey = "test-api-key|" + test.region
+			info.UpstreamModelName = test.model
+			c := newAwsTestContext(httptest.NewRecorder(), context.Background())
+			a := &Adaptor{}
+			a.Init(info)
+			_, err := a.DoRequest(c, info, strings.NewReader(`{"messages":[{"role":"user","content":[{"text":"hello"}]}]}`))
+			require.NoError(t, err)
+			request, ok := a.AwsReq.(*bedrockruntime.InvokeModelInput)
+			require.True(t, ok)
+			assert.Equal(t, test.want, *request.ModelId)
+		})
+	}
+}
+
 func TestMantleCanceledRequestSkipsRetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

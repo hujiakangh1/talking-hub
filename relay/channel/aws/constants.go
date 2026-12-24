@@ -170,42 +170,39 @@ var awsModelCanCrossRegionMap = map[string]map[string]bool{
 	"anthropic.claude-sonnet-5-6": {
 		"us": true,
 	},
-	// Nova models - all support three major regions
+	// Of the Nova models, only Micro, Lite and Pro have an apac profile.
 	"amazon.nova-micro-v1:0": {
-		"us":   true,
-		"eu":   true,
-		"apac": true,
+		"us": true,
+		"eu": true,
+		"ap": true,
 	},
 	"amazon.nova-lite-v1:0": {
-		"us":   true,
-		"eu":   true,
-		"apac": true,
+		"us": true,
+		"eu": true,
+		"ap": true,
 	},
 	"amazon.nova-pro-v1:0": {
-		"us":   true,
-		"eu":   true,
-		"apac": true,
+		"us": true,
+		"eu": true,
+		"ap": true,
 	},
 	"amazon.nova-premier-v1:0": {
 		"us": true,
 	},
 	"amazon.nova-canvas-v1:0": {
-		"us":   true,
-		"eu":   true,
-		"apac": true,
+		"us": true,
+		"eu": true,
 	},
 	"amazon.nova-reel-v1:0": {
-		"us":   true,
-		"eu":   true,
-		"apac": true,
+		"us": true,
+		"eu": true,
 	},
 	"amazon.nova-reel-v1:1": {
 		"us": true,
 	},
 	"amazon.nova-sonic-v1:0": {
-		"us":   true,
-		"eu":   true,
-		"apac": true,
+		"us": true,
+		"eu": true,
 	},
 }
 
