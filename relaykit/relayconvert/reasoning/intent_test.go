@@ -273,3 +273,28 @@ func TestOpenAIPivotExplicitEffortOverridesPivotWithDiagnostic(t *testing.T) {
 	assert.Equal(t, EffortXHigh, got.Effort)
 	assert.Equal(t, []string{"explicit_fields_conflict"}, diagnosticCodes(diagnostics))
 }
+
+// Claude Opus 5.6 and Sonnet 5.6 answer 400 to both disabled and between_tools
+// thinking, and run at medium effort when a request sets none.
+func TestRenderClaudeCannotDisableThinkingOn56(t *testing.T) {
+	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		t.Run(model, func(t *testing.T) {
+			for _, intent := range []Intent{
+				{Mode: ModeDisabled},
+				{Mode: ModeDisabled, Effort: EffortHigh},
+				{Effort: EffortNone},
+			} {
+				rendered, err := RenderClaude(model, intent, nil, 0.8)
+				require.NoError(t, err)
+				require.NotNil(t, rendered.Thinking)
+				assert.Equal(t, "adaptive", rendered.Thinking.Type)
+				assert.Equal(t, EffortLow, rendered.OutputEffort)
+			}
+
+			rendered, err := RenderClaude(model, Intent{}, nil, 0.8)
+			require.NoError(t, err)
+			assert.Nil(t, rendered.Thinking)
+			assert.Equal(t, EffortMedium, rendered.EffectiveEffort)
+		})
+	}
+}
