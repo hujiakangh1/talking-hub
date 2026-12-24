@@ -1,12 +1,15 @@
 package controller
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -68,6 +71,73 @@ func TestSystemTaskInvalidFiltersAreRejected(t *testing.T) {
 			tc.handler(c)
 			assert.Equal(t, http.StatusBadRequest, recorder.Code)
 			assert.JSONEq(t, `{"success":false,"message":"invalid system task filters"}`, recorder.Body.String())
+		})
+	}
+}
+
+func TestLogRetentionDeletesOnlyExpiredLogsOfEnabledKinds(t *testing.T) {
+	const day = int64(24 * 60 * 60)
+	setting := operation_setting.GetSystemTaskSetting()
+	previousSetting := *setting
+	t.Cleanup(func() { *setting = previousSetting })
+	assert.Zero(t, setting.UsageLogRetentionDays, "automatic deletion is off by default")
+	assert.Zero(t, setting.AuditLogRetentionDays, "automatic deletion is off by default")
+
+	for _, tc := range []struct {
+		name                 string
+		usageDays, auditDays int
+		enabled              bool
+		usageLeft, auditLeft int64
+		result               string
+	}{
+		{"both off", 0, 0, false, 603, 603, `{"usage_logs_deleted":0,"audit_logs_deleted":0}`},
+		{"usage logs only", 180, 0, true, 2, 603, `{"usage_logs_deleted":601,"audit_logs_deleted":0}`},
+		{"audit logs only", 0, 365, true, 603, 2, `{"usage_logs_deleted":0,"audit_logs_deleted":601}`},
+		{"both on", 180, 365, true, 2, 2, `{"usage_logs_deleted":601,"audit_logs_deleted":601}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			sqlDB.SetMaxOpenConns(1)
+			previousDB, previousLogDB := model.DB, model.LOG_DB
+			model.DB, model.LOG_DB = db, db
+			t.Cleanup(func() {
+				model.DB, model.LOG_DB = previousDB, previousLogDB
+				require.NoError(t, sqlDB.Close())
+			})
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}, &model.SystemTaskLock{}, &model.Log{}, &model.AuditLog{}))
+			now := common.GetTimestamp()
+			usageLogs := []model.Log{{CreatedAt: now}, {CreatedAt: now - 179*day}}
+			auditLogs := []model.AuditLog{{EventId: "now", CreatedAt: now}, {EventId: "recent", CreatedAt: now - 364*day}}
+			// More expired rows than one batch holds.
+			for i := range 601 {
+				usageLogs = append(usageLogs, model.Log{CreatedAt: now - 181*day})
+				auditLogs = append(auditLogs, model.AuditLog{EventId: fmt.Sprintf("old-%d", i), CreatedAt: now - 366*day})
+			}
+			require.NoError(t, db.CreateInBatches(&usageLogs, 100).Error)
+			require.NoError(t, db.CreateInBatches(&auditLogs, 100).Error)
+			setting.UsageLogRetentionDays, setting.AuditLogRetentionDays = tc.usageDays, tc.auditDays
+
+			handler := logRetentionHandler{}
+			assert.Equal(t, tc.enabled, handler.Enabled())
+			task, err := model.CreateSystemTask(handler.Type(), handler.NewPayload(), nil)
+			require.NoError(t, err)
+			task, claimed, err := model.ClaimSystemTask(task.ID, handler.Type(), "runner", now+60)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			handler.Run(context.Background(), task, "runner")
+
+			var usageLeft, auditLeft int64
+			require.NoError(t, db.Model(&model.Log{}).Count(&usageLeft).Error)
+			require.NoError(t, db.Model(&model.AuditLog{}).Count(&auditLeft).Error)
+			assert.Equal(t, tc.usageLeft, usageLeft)
+			assert.Equal(t, tc.auditLeft, auditLeft)
+			finished, err := model.GetSystemTaskByTaskID(task.TaskID)
+			require.NoError(t, err)
+			assert.Equal(t, model.SystemTaskStatusSucceeded, finished.Status)
+			assert.JSONEq(t, tc.result, finished.Result)
 		})
 	}
 }

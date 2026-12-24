@@ -167,6 +167,47 @@ func TestDeleteFinishedSystemTasksDatabaseMatrix(t *testing.T) {
 	}
 }
 
+func TestDeleteOldLogBatchesDatabaseMatrix(t *testing.T) {
+	const cutoff = int64(1000)
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := useSystemTaskMatrixDB(t, dialect)
+			previousLogDB := LOG_DB
+			LOG_DB = db
+			previousType := common.LogDatabaseType()
+			common.SetLogDatabaseType(common.DatabaseType(dialect))
+			t.Cleanup(func() {
+				LOG_DB = previousLogDB
+				common.SetLogDatabaseType(previousType)
+				require.NoError(t, db.Migrator().DropTable(&Log{}, &AuditLog{}))
+			})
+			require.NoError(t, db.AutoMigrate(&Log{}, &AuditLog{}))
+			for i, createdAt := range []int64{cutoff - 3, cutoff - 2, cutoff - 1, cutoff, cutoff + 1} {
+				require.NoError(t, db.Create(&Log{CreatedAt: createdAt}).Error)
+				require.NoError(t, db.Create(&AuditLog{EventId: fmt.Sprintf("event-%d", i), CreatedAt: createdAt}).Error)
+			}
+
+			for _, table := range []struct {
+				name   string
+				row    any
+				delete func(context.Context, int64, int) (int64, error)
+			}{
+				{"usage logs", &Log{}, DeleteOldLogBatch},
+				{"audit logs", &AuditLog{}, DeleteOldAuditLogBatch},
+			} {
+				for _, want := range []int64{2, 1, 0} {
+					deleted, err := table.delete(context.Background(), cutoff, 2)
+					require.NoError(t, err)
+					assert.Equal(t, want, deleted, "%s: a batch never exceeds its limit", table.name)
+				}
+				var remaining []int64
+				require.NoError(t, db.Model(table.row).Order("created_at").Pluck("created_at", &remaining).Error)
+				assert.Equal(t, []int64{cutoff, cutoff + 1}, remaining, table.name)
+			}
+		})
+	}
+}
+
 type testSystemTaskPayload struct {
 	TargetTimestamp int64 `json:"target_timestamp"`
 	BatchSize       int   `json:"batch_size"`

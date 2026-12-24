@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -12,10 +13,10 @@ import (
 )
 
 // RegisterScheduledSystemTasks wires the periodic channel test, balance update,
-// upstream model update, async task polling (Midjourney / Suno / video) and
-// task history cleanup jobs into the system task framework so a DB lease
-// dedups execution across multiple master instances and each run is recorded
-// as one task row. Call this before service.StartSystemTaskRunner.
+// upstream model update, async task polling (Midjourney / Suno / video),
+// task history cleanup and log retention jobs into the system task framework so
+// a DB lease dedups execution across multiple master instances and each run is
+// recorded as one task row. Call this before service.StartSystemTaskRunner.
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
@@ -23,6 +24,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
 	service.RegisterSystemTaskHandler(systemTaskCleanupHandler{})
+	service.RegisterSystemTaskHandler(logRetentionHandler{})
 }
 
 // systemTaskCleanupHandler deletes, once a day, the finished system tasks
@@ -45,6 +47,57 @@ func (systemTaskCleanupHandler) Run(ctx context.Context, task *model.SystemTask,
 		status = model.SystemTaskStatusFailed
 	}
 	finishSystemTaskHandler(task, runnerID, status, map[string]int64{"deleted_count": deleted}, err)
+}
+
+// logRetentionBatchSize keeps each delete short so requests can write logs in
+// between.
+const logRetentionBatchSize = 500
+
+// logRetentionHandler deletes, once a day, the usage logs and audit logs older
+// than their configured retention. A retention of 0 keeps that kind forever.
+type logRetentionHandler struct{}
+
+type logRetentionResult struct {
+	UsageLogsDeleted int64 `json:"usage_logs_deleted"`
+	AuditLogsDeleted int64 `json:"audit_logs_deleted"`
+}
+
+func (logRetentionHandler) Type() string { return model.SystemTaskTypeLogRetention }
+
+func (logRetentionHandler) Enabled() bool {
+	setting := operation_setting.GetSystemTaskSetting()
+	return setting.UsageLogRetentionDays > 0 || setting.AuditLogRetentionDays > 0
+}
+
+func (logRetentionHandler) Interval() time.Duration { return 24 * time.Hour }
+
+func (logRetentionHandler) NewPayload() any { return nil }
+
+func (logRetentionHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	setting := operation_setting.GetSystemTaskSetting()
+	usageDeleted, usageErr := deleteExpiredLogs(ctx, setting.UsageLogRetentionDays, model.DeleteOldLogBatch)
+	auditDeleted, auditErr := deleteExpiredLogs(ctx, setting.AuditLogRetentionDays, model.DeleteOldAuditLogBatch)
+	err := errors.Join(usageErr, auditErr)
+	status := model.SystemTaskStatusSucceeded
+	if err != nil {
+		status = model.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(task, runnerID, status, logRetentionResult{usageDeleted, auditDeleted}, err)
+}
+
+func deleteExpiredLogs(ctx context.Context, days int, deleteBatch func(context.Context, int64, int) (int64, error)) (int64, error) {
+	if days <= 0 {
+		return 0, nil
+	}
+	cutoff := common.GetTimestamp() - int64(days)*24*60*60
+	var total int64
+	for {
+		deleted, err := deleteBatch(ctx, cutoff, logRetentionBatchSize)
+		total += deleted
+		if err != nil || deleted < logRetentionBatchSize {
+			return total, err
+		}
+	}
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

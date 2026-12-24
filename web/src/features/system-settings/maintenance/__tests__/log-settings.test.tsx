@@ -45,6 +45,8 @@ function Fixture() {
             'log_setting.user_export_enabled': true,
             'log_setting.max_range_days': 30,
             'system_task_setting.retention_days': 30,
+            'system_task_setting.usage_log_retention_days': 0,
+            'system_task_setting.audit_log_retention_days': 365,
           }}
         />
       </SettingsPageProvider>
@@ -88,6 +90,7 @@ test('the page shows the log modules in order, each with its own controls', asyn
     'Log recording',
     'Log search and export',
     'System task records',
+    'Automatic log deletion',
     'Clean history logs',
     'Server Log Management',
   ])
@@ -211,4 +214,77 @@ test('the task retention saves whole days and rejects less than one day', async 
     key: 'system_task_setting.retention_days',
     value: 7,
   })
+})
+
+test('turning on automatic deletion saves only after the deletion is confirmed', async () => {
+  const user = userEvent.setup()
+  await renderSettings()
+  const usage = screen.getByRole('spinbutton', {
+    name: 'Keep usage logs for (days)',
+  })
+  expect(usage).toHaveValue(0)
+
+  fireEvent.change(usage, { target: { value: '180' } })
+  await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(
+    within(dialog).getByText(
+      'Usage logs older than 180 days will be permanently deleted.'
+    )
+  ).toBeVisible()
+  expect(within(dialog).queryByText(/^Audit logs older/)).toBeNull()
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(api.put).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Delete automatically',
+    })
+  )
+  await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1))
+  expect(api.put).toHaveBeenCalledWith('/api/option/', {
+    key: 'system_task_setting.usage_log_retention_days',
+    value: 180,
+  })
+})
+
+test.each([
+  ['200', true],
+  ['400', false],
+  ['0', false],
+])(
+  'changing audit log retention from 365 to %s days asks for confirmation: %s',
+  async (days, asks) => {
+    const user = userEvent.setup()
+    await renderSettings()
+
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Keep audit logs for (days)' }),
+      { target: { value: days } }
+    )
+    await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+
+    if (asks) {
+      expect(await screen.findByRole('alertdialog')).toBeVisible()
+      expect(api.put).not.toHaveBeenCalled()
+    } else {
+      await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+    }
+  }
+)
+
+test('a log retention above ten years shows a field error and is not saved', async () => {
+  const user = userEvent.setup()
+  await renderSettings()
+  const usage = screen.getByRole('spinbutton', {
+    name: 'Keep usage logs for (days)',
+  })
+
+  fireEvent.change(usage, { target: { value: '3651' } })
+  await user.click(screen.getByRole('button', { name: 'Save log settings' }))
+
+  await waitFor(() => expect(usage).toHaveAttribute('aria-invalid', 'true'))
+  expect(api.put).not.toHaveBeenCalled()
 })

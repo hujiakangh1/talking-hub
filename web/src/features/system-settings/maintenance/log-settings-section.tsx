@@ -17,11 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useId, useMemo } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   Form,
   FormControl,
@@ -56,6 +57,8 @@ const logSettingsSchema = z.object({
   }),
   system_task_setting: z.object({
     retention_days: z.number().int().min(1),
+    usage_log_retention_days: z.number().int().min(0).max(3650),
+    audit_log_retention_days: z.number().int().min(0).max(3650),
   }),
 })
 
@@ -67,7 +70,14 @@ type LogSettingsSectionProps = {
     'log_setting.user_export_enabled': boolean
     'log_setting.max_range_days': number
     'system_task_setting.retention_days': number
+    'system_task_setting.usage_log_retention_days': number
+    'system_task_setting.audit_log_retention_days': number
   }
+}
+
+/** Whether saving next instead of current makes more logs expire; 0 keeps all. */
+function deletesMoreLogs(next: number, current: number): boolean {
+  return next > 0 && (current === 0 || next < current)
 }
 
 export function LogSettingsSection(props: LogSettingsSectionProps) {
@@ -76,6 +86,9 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
   const recordingTitleId = useId()
   const searchTitleId = useId()
   const taskHistoryTitleId = useId()
+  const retentionTitleId = useId()
+  const [unconfirmedValues, setUnconfirmedValues] =
+    useState<LogSettingsFormValues | null>(null)
   const formDefaults = useMemo<LogSettingsFormValues>(
     () => ({
       LogConsumeEnabled: props.defaultValues.LogConsumeEnabled,
@@ -87,6 +100,10 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
       system_task_setting: {
         retention_days:
           props.defaultValues['system_task_setting.retention_days'],
+        usage_log_retention_days:
+          props.defaultValues['system_task_setting.usage_log_retention_days'],
+        audit_log_retention_days:
+          props.defaultValues['system_task_setting.audit_log_retention_days'],
       },
     }),
     [props.defaultValues]
@@ -100,7 +117,7 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
     form.reset(formDefaults)
   }, [formDefaults, form])
 
-  const onSubmit = async (values: LogSettingsFormValues) => {
+  const saveChanges = async (values: LogSettingsFormValues) => {
     const changes = [
       ['LogConsumeEnabled', values.LogConsumeEnabled],
       [
@@ -112,10 +129,47 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         'system_task_setting.retention_days',
         values.system_task_setting.retention_days,
       ],
+      [
+        'system_task_setting.usage_log_retention_days',
+        values.system_task_setting.usage_log_retention_days,
+      ],
+      [
+        'system_task_setting.audit_log_retention_days',
+        values.system_task_setting.audit_log_retention_days,
+      ],
     ] as const
     for (const [key, value] of changes) {
       if (value === props.defaultValues[key]) continue
       await updateOption.mutateAsync({ key, value })
+    }
+  }
+
+  const deletesMoreUsageLogs = (values: LogSettingsFormValues) =>
+    deletesMoreLogs(
+      values.system_task_setting.usage_log_retention_days,
+      props.defaultValues['system_task_setting.usage_log_retention_days']
+    )
+  const deletesMoreAuditLogs = (values: LogSettingsFormValues) =>
+    deletesMoreLogs(
+      values.system_task_setting.audit_log_retention_days,
+      props.defaultValues['system_task_setting.audit_log_retention_days']
+    )
+
+  const onSubmit = async (values: LogSettingsFormValues) => {
+    if (deletesMoreUsageLogs(values) || deletesMoreAuditLogs(values)) {
+      setUnconfirmedValues(values)
+      return
+    }
+    await saveChanges(values)
+  }
+
+  const handleConfirmDeletion = async () => {
+    if (!unconfirmedValues) return
+    setUnconfirmedValues(null)
+    try {
+      await saveChanges(unconfirmedValues)
+    } catch {
+      /* useUpdateOption already showed the error */
     }
   }
 
@@ -258,8 +312,119 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
               />
             </SettingsFormGrid>
           </div>
+
+          <Separator />
+
+          <div
+            role='group'
+            aria-labelledby={retentionTitleId}
+            className='flex min-w-0 flex-col gap-4'
+          >
+            <div>
+              <h4 id={retentionTitleId} className='font-medium'>
+                {t('Automatic log deletion')}
+              </h4>
+              <p className='text-muted-foreground mt-1 text-xs'>
+                {t(
+                  'Logs older than this are permanently deleted once a day. Set to 0 to keep them forever.'
+                )}
+              </p>
+            </div>
+            <SettingsFormGrid>
+              <FormField
+                control={form.control}
+                name='system_task_setting.usage_log_retention_days'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Keep usage logs for (days)')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={0}
+                        max={3650}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Includes request, top-up and error logs. Export what you need for accounting first.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name='system_task_setting.audit_log_retention_days'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Keep audit logs for (days)')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={0}
+                        max={3650}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Includes sign-in, security, admin operation and access token records.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SettingsFormGrid>
+          </div>
         </SettingsForm>
       </Form>
+
+      <ConfirmDialog
+        open={unconfirmedValues !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnconfirmedValues(null)
+        }}
+        title={t('Delete old logs automatically?')}
+        desc={
+          <div className='flex flex-col gap-2'>
+            {unconfirmedValues && deletesMoreUsageLogs(unconfirmedValues) && (
+              <p>
+                {t(
+                  'Usage logs older than {{days}} days will be permanently deleted.',
+                  {
+                    days: unconfirmedValues.system_task_setting
+                      .usage_log_retention_days,
+                  }
+                )}
+              </p>
+            )}
+            {unconfirmedValues && deletesMoreAuditLogs(unconfirmedValues) && (
+              <p>
+                {t(
+                  'Audit logs older than {{days}} days will be permanently deleted.',
+                  {
+                    days: unconfirmedValues.system_task_setting
+                      .audit_log_retention_days,
+                  }
+                )}
+              </p>
+            )}
+            <p>
+              {t(
+                'The first deletion can start within a minute of saving. This action cannot be undone.'
+              )}
+            </p>
+          </div>
+        }
+        confirmText={t('Delete automatically')}
+        destructive
+        handleConfirm={handleConfirmDeletion}
+      />
 
       <Separator />
 
