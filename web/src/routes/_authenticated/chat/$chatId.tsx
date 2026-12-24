@@ -68,7 +68,7 @@ function ChatRouteComponent() {
     if (requiresActiveKey && !activeKey) return ''
     return resolveChatUrl({
       template: preset.url,
-      apiKey: requiresActiveKey ? activeKey : undefined,
+      apiKey: activeKey ?? undefined,
       serverAddress,
     })
   }, [activeKey, isWebLink, preset, requiresActiveKey, serverAddress])
@@ -124,16 +124,26 @@ function ChatRouteComponent() {
   }
 
   if (requiresActiveKey && (isError || !activeKey || !iframeSrc)) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Unable to generate chat link. Please check your API keys.'
+    const hasNoEnabledKey = activeKey === null
+    let message = t(
+      'Unable to generate chat link. Please contact your administrator.'
+    )
+    if (hasNoEnabledKey) {
+      message = t('No enabled API keys found. Create or enable one first.')
+    } else if (error) {
+      message = error.message
+    }
     return (
-      <div className='flex h-full flex-col items-center justify-center p-6'>
+      <div className='flex h-full flex-col items-center justify-center gap-4 p-6'>
         <Alert variant='destructive' className='max-w-xl'>
           <AlertTitle>{t('Unable to open chat')}</AlertTitle>
           <AlertDescription>{message}</AlertDescription>
         </Alert>
+        {hasNoEnabledKey && (
+          <Button variant='outline' render={<Link to='/keys' />}>
+            {t('Go to API Keys')}
+          </Button>
+        )}
       </div>
     )
   }
