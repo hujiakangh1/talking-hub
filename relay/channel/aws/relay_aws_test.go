@@ -995,6 +995,49 @@ func TestAWSLegacyHaikuMappingPreservesVersionAndRegion(t *testing.T) {
 	}
 }
 
+// Claude 5.x has no on-demand base IDs on bedrock-runtime, so the region must
+// select an inference profile the model really has.
+// https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
+func TestAWSClaude5MappingUsesSupportedRegionProfile(t *testing.T) {
+	for _, test := range []struct {
+		model, region, want string
+	}{
+		{"claude-opus-5-6", "us-east-1", "us.anthropic.claude-opus-5-6"},
+		{"claude-sonnet-5-6", "us-west-2", "us.anthropic.claude-sonnet-5-6"},
+		{"claude-fable-5-2", "us-east-1", "us.anthropic.claude-fable-5-2"},
+		{"claude-fable-5-1", "us-east-1", "us.anthropic.claude-fable-5-1"},
+		{"claude-fable-5", "us-east-1", "us.anthropic.claude-fable-5"},
+		{"claude-opus-5-5", "eu-west-1", "eu.anthropic.claude-opus-5-5"},
+		{"claude-opus-5", "eu-west-1", "eu.anthropic.claude-opus-5"},
+		{"claude-sonnet-5-5", "eu-west-1", "eu.anthropic.claude-sonnet-5-5"},
+		{"claude-sonnet-5", "eu-west-1", "eu.anthropic.claude-sonnet-5"},
+		{"claude-haiku-5-5", "eu-west-1", "eu.anthropic.claude-haiku-5-5"},
+		// Opus 5.6 has no eu profile, and Claude 5.x has no apac profile.
+		{"claude-opus-5-6", "eu-west-1", "anthropic.claude-opus-5-6"},
+		{"claude-opus-5-5", "ap-northeast-1", "anthropic.claude-opus-5-5"},
+		{"global.anthropic.claude-opus-5-6", "eu-west-1", "global.anthropic.claude-opus-5-6"},
+	} {
+		t.Run(test.model+"/"+test.region, func(t *testing.T) {
+			info := newMantleTestInfo()
+			info.ChannelOtherSettings.AwsApiType = dto.AwsApiTypeInvokeModel
+			info.ApiKey = "test-api-key|" + test.region
+			info.UpstreamModelName = test.model
+			c := newAwsTestContext(httptest.NewRecorder(), context.Background())
+			a := &Adaptor{}
+			a.Init(info)
+			_, err := a.DoRequest(c, info, strings.NewReader(`{"messages":[{"role":"user","content":"hello"}],"max_tokens":128,"thinking":{"type":"adaptive"},"output_config":{"effort":"low"}}`))
+			require.NoError(t, err)
+			request, ok := a.AwsReq.(*bedrockruntime.InvokeModelInput)
+			require.True(t, ok)
+			assert.Equal(t, test.want, *request.ModelId)
+			var payload map[string]json.RawMessage
+			require.NoError(t, common.Unmarshal(request.Body, &payload))
+			assert.JSONEq(t, `{"type":"adaptive"}`, string(payload["thinking"]))
+			assert.JSONEq(t, `{"effort":"low"}`, string(payload["output_config"]))
+		})
+	}
+}
+
 func TestMantleCanceledRequestSkipsRetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

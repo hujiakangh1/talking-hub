@@ -20,6 +20,16 @@ var awsModelIDMap = map[string]string{
 	"claude-opus-4-6":            "anthropic.claude-opus-4-6-v1",
 	"claude-opus-4-7":            "anthropic.claude-opus-4-7",
 	"claude-opus-4-8":            "anthropic.claude-opus-4-8",
+	"claude-opus-5":              "anthropic.claude-opus-5",
+	"claude-sonnet-5":            "anthropic.claude-sonnet-5",
+	"claude-fable-5":             "anthropic.claude-fable-5",
+	"claude-fable-5-1":           "anthropic.claude-fable-5-1",
+	"claude-opus-5-5":            "anthropic.claude-opus-5-5",
+	"claude-sonnet-5-5":          "anthropic.claude-sonnet-5-5",
+	"claude-haiku-5-5":           "anthropic.claude-haiku-5-5",
+	"claude-fable-5-2":           "anthropic.claude-fable-5-2",
+	"claude-opus-5-6":            "anthropic.claude-opus-5-6",
+	"claude-sonnet-5-6":          "anthropic.claude-sonnet-5-6",
 	// Nova models
 	"nova-micro-v1:0":   "amazon.nova-micro-v1:0",
 	"nova-lite-v1:0":    "amazon.nova-lite-v1:0",
@@ -107,6 +117,44 @@ var awsModelCanCrossRegionMap = map[string]map[string]bool{
 		"us": true,
 		"ap": true,
 		"eu": true,
+	},
+	// Claude 5.x has no apac profile. Fable and the 5.6 models have only us and
+	// global ones; to route globally, map the model to its global. ID.
+	// https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
+	"anthropic.claude-opus-5": {
+		"us": true,
+		"eu": true,
+	},
+	"anthropic.claude-sonnet-5": {
+		"us": true,
+		"eu": true,
+	},
+	"anthropic.claude-fable-5": {
+		"us": true,
+	},
+	"anthropic.claude-fable-5-1": {
+		"us": true,
+	},
+	"anthropic.claude-opus-5-5": {
+		"us": true,
+		"eu": true,
+	},
+	"anthropic.claude-sonnet-5-5": {
+		"us": true,
+		"eu": true,
+	},
+	"anthropic.claude-haiku-5-5": {
+		"us": true,
+		"eu": true,
+	},
+	"anthropic.claude-fable-5-2": {
+		"us": true,
+	},
+	"anthropic.claude-opus-5-6": {
+		"us": true,
+	},
+	"anthropic.claude-sonnet-5-6": {
+		"us": true,
 	},
 	// Nova models - all support three major regions
 	"amazon.nova-micro-v1:0": {
