@@ -98,10 +98,6 @@ var defaultModelRatio = map[string]float64{
 	"gpt-5-mini-2025-08-07":                    0.125,
 	"gpt-5-nano":                               0.025,
 	"gpt-5-nano-2025-08-07":                    0.025,
-	"gpt-5.5":                                  2.5, // $5 / 1M tokens
-	"gpt-5.6-sol":                              2.5,
-	"gpt-5.6-terra":                            1.25,
-	"gpt-5.6-luna":                             0.5,
 	"gpt-3.5-turbo":                            0.25,
 	"gpt-3.5-turbo-0613":                       0.75,
 	"gpt-3.5-turbo-16k":                        1.5, // $0.003 / 1K tokens
@@ -180,16 +176,14 @@ var defaultModelRatio = map[string]float64{
 	"gemini-2.0-flash":                         0.05,
 	"gemini-2.5-pro-exp-03-25":                 0.625,
 	"gemini-2.5-pro-preview-03-25":             0.625,
-	"gemini-2.5-pro":                           0.625,
 	"gemini-2.5-flash-preview-04-17":           0.075,
 	"gemini-2.5-flash-preview-04-17-thinking":  0.075,
 	"gemini-2.5-flash-preview-05-20":           0.075,
 	"gemini-2.5-flash-preview-05-20-thinking":  0.075,
-	"gemini-2.5-flash-thinking-*":              0.075, // 用于为后续所有2.5 flash thinking budget 模型设置默认倍率
-	"gemini-2.5-pro-thinking-*":                0.625, // 用于为后续所有2.5 pro thinking budget 模型设置默认倍率
+	"gemini-2.5-flash-thinking-*":              0.15, // 用于为后续所有2.5 flash thinking budget 模型设置默认倍率
+	"gemini-2.5-pro-thinking-*":                0.75, // 用于为后续所有2.5 pro thinking budget 模型设置默认倍率
 	"gemini-2.5-flash-lite-preview-thinking-*": 0.05,
 	"gemini-2.5-flash-lite-preview-06-17":      0.05,
-	"gemini-2.5-flash":                         0.15,
 	"gemini-robotics-er-1.5-preview":           0.15,
 	"gemini-embedding-001":                     0.075,
 	"text-embedding-004":                       0.001,
@@ -330,6 +324,8 @@ var defaultCompletionRatio = map[string]float64{
 	"gpt-4o-gizmo-*": 3,
 	"gpt-4-all":      2,
 	"gpt-image-1":    8,
+	// Served and billed as gemini-3.8-flash, see builtin_billing.go.
+	"gemini-2.5-pro-thinking-*": 5,
 }
 
 // InitRatioSettings initializes all model related settings maps
@@ -518,11 +514,17 @@ func getHardcodedCompletionModelRatio(name string) (float64, bool) {
 		if strings.HasPrefix(name, "gpt-4-turbo") || strings.HasSuffix(name, "gpt-4-1106") || strings.HasSuffix(name, "gpt-4-1105") {
 			return 3, true
 		}
+		if strings.HasPrefix(name, "gpt-4.1") {
+			return 4, false
+		}
 		// 没有特殊标记的 gpt-4 模型默认倍率为 2
 		return 2, false
 	}
 	if strings.HasPrefix(name, "o1") || strings.HasPrefix(name, "o3") {
 		return 4, true
+	}
+	if strings.HasPrefix(name, "o4-mini") {
+		return 4, false
 	}
 	if name == "chatgpt-4o-latest" {
 		return 3, true
