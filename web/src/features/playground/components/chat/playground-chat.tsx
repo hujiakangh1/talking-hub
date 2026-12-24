@@ -54,6 +54,7 @@ interface PlaygroundChatProps {
   onDeleteMessage?: (message: MessageType) => void
   onSelectPrompt?: (prompt: string) => void
   isGenerating?: boolean
+  isModelReady: boolean
   isLoadingMessages?: boolean
   editingKey?: string | null
   onSaveEdit?: (newContent: string) => void
@@ -70,6 +71,7 @@ export function PlaygroundChat({
   onDeleteMessage,
   onSelectPrompt,
   isGenerating = false,
+  isModelReady,
   isLoadingMessages = false,
   editingKey,
   onSaveEdit,
@@ -195,7 +197,11 @@ export function PlaygroundChat({
 
   if (visibleMessages.length === 0 && onSelectPrompt) {
     chatContent = [
-      <PlaygroundEmptyState key='empty' onSelectPrompt={onSelectPrompt} />,
+      <PlaygroundEmptyState
+        disabled={!isModelReady}
+        key='empty'
+        onSelectPrompt={onSelectPrompt}
+      />,
     ]
   }
 

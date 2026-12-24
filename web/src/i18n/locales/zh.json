@@ -4303,6 +4303,7 @@
     "No messages yet": "暂无消息",
     "No missing models found.": "未找到缺失的模型。",
     "No model found.": "未找到模型。",
+    "No model is ready. Wait for models to load or select a model.": "模型尚未就绪。请等待模型加载完成，或选择一个模型。",
     "No model mappings configured. Click \"Add Mapping\" to get started.": "未配置模型映射。点击“添加映射”即可开始使用。",
     "No model price changes to save": "没有模型价格变更需要保存",
     "No models available": "没有可用的模型",

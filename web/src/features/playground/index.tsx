@@ -47,6 +47,14 @@ export function Playground() {
     onMessageUpdate: updateMessages,
   })
 
+  const { isLoadingModels, isModelReady } = usePlaygroundOptions({
+    currentGroup: config.group,
+    currentModel: config.model,
+    setGroups,
+    setModels,
+    updateConfig,
+  })
+
   const {
     editingMessageKey,
     handleSendMessage,
@@ -56,6 +64,7 @@ export function Playground() {
     applyEdit,
     handleDeleteMessage,
   } = usePlaygroundConversation({
+    isModelReady,
     messages,
     updateMessages,
     sendChat,
@@ -65,14 +74,6 @@ export function Playground() {
     handleEditOpenChange(false)
     clearMessages()
   }
-
-  const { isLoadingModels } = usePlaygroundOptions({
-    currentGroup: config.group,
-    currentModel: config.model,
-    setGroups,
-    setModels,
-    updateConfig,
-  })
 
   return (
     <div className='relative flex size-full min-h-0 flex-col overflow-hidden'>
@@ -86,6 +87,7 @@ export function Playground() {
           onDeleteMessage={handleDeleteMessage}
           onSelectPrompt={handleSendMessage}
           isGenerating={isGenerating}
+          isModelReady={isModelReady}
           editingKey={editingMessageKey}
           onCancelEdit={handleEditOpenChange}
           onSaveEdit={(newContent) => applyEdit(newContent, false)}
@@ -102,6 +104,7 @@ export function Playground() {
           groupValue={config.group}
           isGenerating={isGenerating}
           isModelLoading={isLoadingModels}
+          isModelReady={isModelReady}
           modelValue={config.model}
           models={models}
           onGroupChange={(value) => updateConfig('group', value)}

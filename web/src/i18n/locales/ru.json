@@ -4303,6 +4303,7 @@
     "No messages yet": "Сообщений пока нет",
     "No missing models found.": "Недостающие модели не найдены.",
     "No model found.": "Модель не найдена.",
+    "No model is ready. Wait for models to load or select a model.": "Модель не готова. Дождитесь загрузки моделей или выберите модель.",
     "No model mappings configured. Click \"Add Mapping\" to get started.": "Не настроены сопоставления моделей. Нажмите \"Добавить сопоставление\", чтобы начать.",
     "No model price changes to save": "Нет изменений цен моделей для сохранения",
     "No models available": "Модели недоступны",

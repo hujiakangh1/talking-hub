@@ -4303,6 +4303,7 @@
     "No messages yet": "Chưa có tin nhắn",
     "No missing models found.": "Không tìm thấy mô hình nào bị thiếu.",
     "No model found.": "Không tìm thấy mô hình.",
+    "No model is ready. Wait for models to load or select a model.": "Chưa có mô hình nào sẵn sàng. Hãy đợi các mô hình tải xong hoặc chọn một mô hình.",
     "No model mappings configured. Click \"Add Mapping\" to get started.": "Chưa có ánh xạ mô hình nào được cấu hình. Nhấp vào \"Thêm ánh xạ\" để bắt đầu.",
     "No model price changes to save": "Không có thay đổi giá mô hình nào cần lưu",
     "No models available": "Không có mô hình nào khả dụng",

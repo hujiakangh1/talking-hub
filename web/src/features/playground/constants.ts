@@ -43,9 +43,12 @@ export const API_ENDPOINTS = {
 // only selected when the backend confirms it is available for the user.
 export const DEFAULT_GROUP = 'default' as const
 
-// Default configuration
+// Model family selected first when the current model is unavailable
+export const PREFERRED_MODEL_FAMILY = 'glm'
+
+// Default configuration. The model stays empty until the available models load.
 export const DEFAULT_CONFIG: PlaygroundConfig = {
-  model: 'gpt-4o',
+  model: '',
   group: DEFAULT_GROUP,
   temperature: 0.7,
   top_p: 1,
