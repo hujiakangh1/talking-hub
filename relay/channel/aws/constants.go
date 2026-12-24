@@ -31,14 +31,9 @@ var awsModelIDMap = map[string]string{
 	"claude-opus-5-6":            "anthropic.claude-opus-5-6",
 	"claude-sonnet-5-6":          "anthropic.claude-sonnet-5-6",
 	// Nova models
-	"nova-micro-v1:0":   "amazon.nova-micro-v1:0",
-	"nova-lite-v1:0":    "amazon.nova-lite-v1:0",
-	"nova-pro-v1:0":     "amazon.nova-pro-v1:0",
-	"nova-premier-v1:0": "amazon.nova-premier-v1:0",
-	"nova-canvas-v1:0":  "amazon.nova-canvas-v1:0",
-	"nova-reel-v1:0":    "amazon.nova-reel-v1:0",
-	"nova-reel-v1:1":    "amazon.nova-reel-v1:1",
-	"nova-sonic-v1:0":   "amazon.nova-sonic-v1:0",
+	"nova-micro-v1:0": "amazon.nova-micro-v1:0",
+	"nova-lite-v1:0":  "amazon.nova-lite-v1:0",
+	"nova-pro-v1:0":   "amazon.nova-pro-v1:0",
 }
 
 // Claude models from Sonnet 4.5 on have no apac profile. They have jp and au
@@ -170,7 +165,7 @@ var awsModelCanCrossRegionMap = map[string]map[string]bool{
 	"anthropic.claude-sonnet-5-6": {
 		"us": true,
 	},
-	// Of the Nova models, only Micro, Lite and Pro have an apac profile.
+	// Nova models
 	"amazon.nova-micro-v1:0": {
 		"us": true,
 		"eu": true,
@@ -185,24 +180,6 @@ var awsModelCanCrossRegionMap = map[string]map[string]bool{
 		"us": true,
 		"eu": true,
 		"ap": true,
-	},
-	"amazon.nova-premier-v1:0": {
-		"us": true,
-	},
-	"amazon.nova-canvas-v1:0": {
-		"us": true,
-		"eu": true,
-	},
-	"amazon.nova-reel-v1:0": {
-		"us": true,
-		"eu": true,
-	},
-	"amazon.nova-reel-v1:1": {
-		"us": true,
-	},
-	"amazon.nova-sonic-v1:0": {
-		"us": true,
-		"eu": true,
 	},
 }
 

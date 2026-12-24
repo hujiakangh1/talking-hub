@@ -1061,8 +1061,6 @@ func TestAWSNovaMappingUsesSupportedRegionProfile(t *testing.T) {
 		{"nova-pro-v1:0", "ap-southeast-2", "apac.amazon.nova-pro-v1:0"},
 		{"nova-pro-v1:0", "us-east-1", "us.amazon.nova-pro-v1:0"},
 		{"nova-pro-v1:0", "eu-west-1", "eu.amazon.nova-pro-v1:0"},
-		// Sonic never had an apac profile.
-		{"nova-sonic-v1:0", "ap-northeast-1", "amazon.nova-sonic-v1:0"},
 	} {
 		t.Run(test.model+"/"+test.region, func(t *testing.T) {
 			info := newMantleTestInfo()
