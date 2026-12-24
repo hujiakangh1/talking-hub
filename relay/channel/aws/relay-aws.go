@@ -104,7 +104,11 @@ func doAwsClientRequest(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor,
 	// 获取对应的AWS模型ID
 	awsModelId := getAwsModelID(info.UpstreamModelName)
 
-	awsRegionPrefix := getAwsRegionPrefix(awsCli.Options().Region)
+	region := awsCli.Options().Region
+	awsRegionPrefix := getAwsRegionPrefix(region)
+	if country, ok := awsRegionCountryMap[region]; ok && awsModelCanCrossRegion(awsModelId, country) {
+		awsRegionPrefix = country
+	}
 	canCrossRegion := awsModelCanCrossRegion(awsModelId, awsRegionPrefix)
 	if canCrossRegion {
 		awsModelId = awsModelCrossRegion(awsModelId, awsRegionPrefix)

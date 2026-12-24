@@ -995,10 +995,10 @@ func TestAWSLegacyHaikuMappingPreservesVersionAndRegion(t *testing.T) {
 	}
 }
 
-// Claude 5.x has no on-demand base IDs on bedrock-runtime, so the region must
-// select an inference profile the model really has.
+// Newer Claude models have no on-demand base IDs on bedrock-runtime, so the
+// region must select an inference profile the model really has.
 // https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
-func TestAWSClaude5MappingUsesSupportedRegionProfile(t *testing.T) {
+func TestAWSClaudeMappingUsesSupportedRegionProfile(t *testing.T) {
 	for _, test := range []struct {
 		model, region, want string
 	}{
@@ -1012,9 +1012,21 @@ func TestAWSClaude5MappingUsesSupportedRegionProfile(t *testing.T) {
 		{"claude-sonnet-5-5", "eu-west-1", "eu.anthropic.claude-sonnet-5-5"},
 		{"claude-sonnet-5", "eu-west-1", "eu.anthropic.claude-sonnet-5"},
 		{"claude-haiku-5-5", "eu-west-1", "eu.anthropic.claude-haiku-5-5"},
-		// Opus 5.6 has no eu profile, and Claude 5.x has no apac profile.
+		// Japan and Australia have their own profiles from Sonnet 4.5 on.
+		{"claude-opus-5-5", "ap-northeast-1", "jp.anthropic.claude-opus-5-5"},
+		{"claude-sonnet-4-5-20250929", "ap-northeast-3", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0"},
+		{"claude-haiku-4-5-20251001", "ap-southeast-2", "au.anthropic.claude-haiku-4-5-20251001-v1:0"},
+		{"claude-opus-5", "ap-southeast-4", "au.anthropic.claude-opus-5"},
+		{"claude-opus-4-6", "ap-southeast-6", "au.anthropic.claude-opus-4-6-v1"},
+		// Older models keep the shared apac profile.
+		{"claude-sonnet-4-20250514", "ap-northeast-1", "apac.anthropic.claude-sonnet-4-20250514-v1:0"},
+		{"claude-sonnet-4-20250514", "ap-southeast-1", "apac.anthropic.claude-sonnet-4-20250514-v1:0"},
+		// No profile for the region: never invent a prefix.
 		{"claude-opus-5-6", "eu-west-1", "anthropic.claude-opus-5-6"},
-		{"claude-opus-5-5", "ap-northeast-1", "anthropic.claude-opus-5-5"},
+		{"claude-opus-5-6", "ap-northeast-1", "anthropic.claude-opus-5-6"},
+		{"claude-opus-5", "ap-northeast-1", "anthropic.claude-opus-5"},
+		{"claude-opus-4-5-20251101", "ap-southeast-2", "anthropic.claude-opus-4-5-20251101-v1:0"},
+		{"claude-sonnet-4-6", "ap-southeast-1", "anthropic.claude-sonnet-4-6"},
 		{"global.anthropic.claude-opus-5-6", "eu-west-1", "global.anthropic.claude-opus-5-6"},
 	} {
 		t.Run(test.model+"/"+test.region, func(t *testing.T) {
