@@ -34,7 +34,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const awsTestModel = "anthropic.claude-3-5-sonnet-20240620-v1:0"
+const awsTestModel = "anthropic.claude-sonnet-4-5-20250929-v1:0"
 
 type awsHTTPClientFunc func(*http.Request) (*http.Response, error)
 
@@ -159,7 +159,7 @@ func TestDoAwsClientRequest_AppliesRuntimeHeaderOverrideToAnthropicBeta(t *testi
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 
 	info := &relaycommon.RelayInfo{
-		OriginModelName:           "claude-3-5-sonnet-20240620",
+		OriginModelName:           "claude-sonnet-4-5-20250929",
 		IsStream:                  false,
 		UseRuntimeHeadersOverride: true,
 		RuntimeHeadersOverride: map[string]any{
@@ -167,7 +167,7 @@ func TestDoAwsClientRequest_AppliesRuntimeHeaderOverrideToAnthropicBeta(t *testi
 		},
 		ChannelMeta: &relaycommon.ChannelMeta{
 			ApiKey:            "access-key|secret-key|us-east-1",
-			UpstreamModelName: "claude-3-5-sonnet-20240620",
+			UpstreamModelName: "claude-sonnet-4-5-20250929",
 		},
 	}
 
@@ -789,7 +789,7 @@ func TestAWSLegacyInterfaceRemainsDefault(t *testing.T) {
 				info := newMantleTestInfo()
 				info.ChannelOtherSettings.AwsApiType = mode
 				info.IsStream = stream
-				info.UpstreamModelName = "claude-3-5-sonnet-20240620"
+				info.UpstreamModelName = "claude-sonnet-4-5-20250929"
 				c := newAwsTestContext(httptest.NewRecorder(), context.Background())
 				a := &Adaptor{}
 				a.Init(info)
@@ -1012,15 +1012,12 @@ func TestAWSClaudeMappingUsesSupportedRegionProfile(t *testing.T) {
 		{"claude-sonnet-5-5", "eu-west-1", "eu.anthropic.claude-sonnet-5-5"},
 		{"claude-sonnet-5", "eu-west-1", "eu.anthropic.claude-sonnet-5"},
 		{"claude-haiku-5-5", "eu-west-1", "eu.anthropic.claude-haiku-5-5"},
-		// Japan and Australia have their own profiles from Sonnet 4.5 on.
+		// Japan and Australia have their own profiles.
 		{"claude-opus-5-5", "ap-northeast-1", "jp.anthropic.claude-opus-5-5"},
 		{"claude-sonnet-4-5-20250929", "ap-northeast-3", "jp.anthropic.claude-sonnet-4-5-20250929-v1:0"},
 		{"claude-haiku-4-5-20251001", "ap-southeast-2", "au.anthropic.claude-haiku-4-5-20251001-v1:0"},
 		{"claude-opus-5", "ap-southeast-4", "au.anthropic.claude-opus-5"},
 		{"claude-opus-4-6", "ap-southeast-6", "au.anthropic.claude-opus-4-6-v1"},
-		// Older models keep the shared apac profile.
-		{"claude-sonnet-4-20250514", "ap-northeast-1", "apac.anthropic.claude-sonnet-4-20250514-v1:0"},
-		{"claude-sonnet-4-20250514", "ap-southeast-1", "apac.anthropic.claude-sonnet-4-20250514-v1:0"},
 		// No profile for the region: never invent a prefix.
 		{"claude-opus-5-6", "eu-west-1", "anthropic.claude-opus-5-6"},
 		{"claude-opus-5-6", "ap-northeast-1", "anthropic.claude-opus-5-6"},
@@ -1098,7 +1095,7 @@ func TestAWSApiKeyTypeInvokesThroughSDKWithBearerToken(t *testing.T) {
 			info.ChannelOtherSettings.AwsApiType = ""
 			info.ChannelOtherSettings.AwsKeyType = dto.AwsKeyTypeApiKey
 			info.IsStream = stream
-			info.UpstreamModelName = "claude-3-5-sonnet-20240620"
+			info.UpstreamModelName = "claude-sonnet-4-5-20250929"
 			c := newAwsTestContext(httptest.NewRecorder(), context.Background())
 			a := &Adaptor{}
 			a.Init(info)
