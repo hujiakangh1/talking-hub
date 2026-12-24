@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -57,4 +58,31 @@ func TestGetStatusReturnsEffectiveOIDCDisplayName(t *testing.T) {
 			assert.Equal(t, tt.want, payload.Data["oidc_display_name"])
 		})
 	}
+}
+
+func TestGetStatusReturnsSiteContact(t *testing.T) {
+	settings := operation_setting.GetGeneralSetting()
+	originalCompanyName := settings.CompanyName
+	originalContactEmail := settings.ContactEmail
+	originalOptionMap := common.OptionMap
+	t.Cleanup(func() {
+		settings.CompanyName = originalCompanyName
+		settings.ContactEmail = originalContactEmail
+		common.OptionMap = originalOptionMap
+	})
+	common.OptionMap = map[string]string{}
+	settings.CompanyName = "Acme Ltd."
+	settings.ContactEmail = "help@acme.test"
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	GetStatus(context)
+
+	var payload struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+	assert.Equal(t, "Acme Ltd.", payload.Data["company_name"])
+	assert.Equal(t, "help@acme.test", payload.Data["contact_email"])
 }
