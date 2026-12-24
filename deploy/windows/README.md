@@ -61,6 +61,55 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1
 
 需要安装 Pipeline、Git、Credentials Binding 和 PowerShell 插件。Jenkins 有多个节点时，把 `Jenkinsfile` 里的 `agent any` 改成这台服务器的标签。
 
+## 5. 开启备份和告警
+
+在仓库目录里运行一次。以后这些脚本有更新时，再运行一次就会更新（Jenkins 不会更新它们），已有的 `ops.env` 和备份会保留：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\install-ops.ps1
+```
+
+它会建两个以 SYSTEM 账号运行的计划任务：
+
+| 任务 | 时间 | 内容 |
+| --- | --- | --- |
+| `talking-hub-backup` | 每天 03:00（服务器时间，用 `-BackupTime 04:30` 修改） | 备份数据库到 `C:\talking-hub\backups\`，并确认备份文件能完整读出 |
+| `talking-hub-monitor` | 每 5 分钟 | 检查网关、公网地址、备份和磁盘，有问题时发邮件 |
+
+然后编辑 `C:\talking-hub\ops\ops.env`，每一项的说明都在文件里：
+
+- **发信**：填 `ALERT_EMAIL` 和 `SMTP_*`。
+- **`PUBLIC_URL`**：用户访问的地址，填了才会检查公网访问和 HTTPS 证书。
+- **`BACKUP_COPY_DIR`**：再复制一份备份到另一块硬盘或网络共享。**不填的话，备份和数据库在同一块硬盘上，硬盘坏了会一起丢。** 备份没有加密，里面有全部用户数据和上游 Key，这个文件夹只能让管理员访问。
+
+最后确认能收到测试邮件，并立即备份一次：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\talking-hub\ops\monitor.ps1 -Test
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\talking-hub\ops\backup.ps1
+```
+
+说明：
+
+- 数据库类型从 `data\.env` 自动识别。SQLite 不需要装别的软件；PostgreSQL 和 MySQL 需要服务器上有 `pg_dump.exe` / `mysqldump.exe`，版本不能低于数据库。
+- 单独设置了 `LOG_SQL_DSN` 时，那个日志数据库不在备份范围内。
+- 同时把 `data\.env` 存进密码管理器：备份里没有它，`SESSION_SECRET` 丢了，用它加密的数据就读不出来。
+- 问题持续期间每 6 小时重发一次告警，恢复后再发一封。整台服务器断电或断网时发不出邮件，请另外用外部监控服务检查 `https://你的域名/api/status`。
+- 运行记录在 `C:\talking-hub\ops\backup.log` 和 `monitor.log`。
+
+### 从备份恢复
+
+先在 Jenkins 里禁用任务，避免恢复到一半时发布新版本。然后运行（文件名从 `backups\` 里选）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\talking-hub\ops\restore.ps1 -File C:\talking-hub\backups\文件名
+```
+
+脚本会先检查备份文件，停止网关，把当前数据另存到 `backups\`，再替换数据库并启动网关。SQLite 的当前数据存在 `before-restore-` 开头的文件夹里，不会自动删除，确认没问题后请手动删掉。
+
 ## 日常操作
 
 发布时网关会先等正在进行的请求结束，最多等 20 秒，这段时间不接受新请求。
@@ -91,6 +140,6 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -ExePath C:
 
 - `main` 有新提交时，Jenkins 会再次发布最新代码。要停在旧版本，先在 Jenkins 里禁用任务。
 - GitHub 上构建失败时不会发布，Jenkins 的输出里有构建链接。构建好的 exe 保留 90 天；过期后要重新发布，先在 GitHub 上重新运行那次构建。
-- 回滚只换程序，不撤销数据库结构的变更。请另外给数据库做定时备份。
+- 回滚只换程序，不撤销数据库结构的变更；需要时从备份恢复数据库。
 - 新版本 180 秒内没有响应就会回滚。数据库很大、升级较慢时，在 `Jenkinsfile` 的 `deploy.ps1` 后面加 `-HealthTimeoutSeconds 600`。
-- `deploy/` 下其他脚本（备份、监控、日报等）是给 Linux 和 Docker 用的，在这里不能运行。
+- `deploy/` 下（`windows/` 以外）的脚本，例如日报和成本告警，是给 Linux 和 Docker 用的，在这里不能运行。

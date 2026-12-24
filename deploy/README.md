@@ -450,6 +450,6 @@ sudo ./restore.sh backups/talkinghub-2026-12-01_030000.sql.gz
 
 - **Lint**：ShellCheck 检查 Shell 脚本、编译 Python 脚本、校验 `docker-compose.yml`（含 `offsite` profile）；`ci/caddy-test.sh` 启动真实的 Caddy 容器，检查安全响应头、`/ops/` 在设密码前打不开，以及 `ops-password.sh` 设置的密码能用；`ci/status-test.sh` 用假的 docker、ufw、sshd 等命令检查 `status.sh` 能发现各种安全问题。
 - **集成测试**：`ci/integration.sh` 从源码构建网关，连真实的 PostgreSQL 和 Redis，用假的邮件服务器和 S3 服务器，依次跑 `bootstrap.py`（含用户分级、中英文页面、重复运行、错误的 Stripe 密钥）、注册验证邮件、`backup.sh` 备份与恢复测试、`offsite.sh` 加密复制与下载、`report.py` 的统计结果（含按等级的成本和升级提醒）、成本告警和运维面板、`monitor.py` 发信；再接一个模拟的 OpenAI 兼容上游，检查 `models.py` 发现新模型、上架和同步价格，`loadtest.py` 通过网关压测，`announce.py` 发布公告和邮件，`recall.py` 的召回、退订和不重复发送，以及请求日志清理。`update.sh`、`restore.sh`、`harden.sh` 依赖 Docker 或真实服务器，不在测试范围内。
-- **Windows**：`ci/windows-test.ps1` 在真实的 Windows 上安装服务，检查 `windows/` 里的构建、发布、失败回滚和手动回滚；`ci/windows-download-test.ps1` 用模拟的 GitHub 接口检查 `download.ps1`。`Jenkinsfile` 本身不在测试范围内。
+- **Windows**：`ci/windows-test.ps1` 在真实的 Windows 上安装服务，检查 `windows/` 里的构建、发布、失败回滚、手动回滚、告警邮件，以及 SQLite、PostgreSQL、MySQL 的备份与恢复；`ci/windows-download-test.ps1` 用模拟的 GitHub 接口检查 `download.ps1`。`Jenkinsfile` 本身不在测试范围内。
 
 本地也可以运行，需要的环境写在 `ci/integration.sh` 开头。
