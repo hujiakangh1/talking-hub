@@ -41,6 +41,9 @@ var awsModelIDMap = map[string]string{
 	"nova-sonic-v1:0":   "amazon.nova-sonic-v1:0",
 }
 
+// Claude models from Sonnet 4.5 on have no apac profile. They have jp and au
+// ones, for some models only.
+// https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
 var awsModelCanCrossRegionMap = map[string]map[string]bool{
 	"anthropic.claude-3-sonnet-20240229-v1:0": {
 		"us": true,
@@ -85,49 +88,54 @@ var awsModelCanCrossRegionMap = map[string]map[string]bool{
 	},
 	"anthropic.claude-sonnet-4-5-20250929-v1:0": {
 		"us": true,
-		"ap": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-sonnet-4-6": {
 		"us": true,
-		"ap": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-opus-4-5-20251101-v1:0": {
 		"us": true,
-		"ap": true,
 		"eu": true,
 	},
 	"anthropic.claude-opus-4-6-v1": {
 		"us": true,
-		"ap": true,
 		"eu": true,
+		"au": true,
 	},
 	"anthropic.claude-opus-4-7": {
 		"us": true,
-		"ap": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-opus-4-8": {
 		"us": true,
-		"ap": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-haiku-4-5-20251001-v1:0": {
 		"us": true,
-		"ap": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
-	// Claude 5.x has no apac profile. Fable and the 5.6 models have only us and
-	// global ones; to route globally, map the model to its global. ID.
-	// https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
+	// Fable and the 5.6 models have only us and global profiles. To route
+	// globally, map the model to its global. ID.
 	"anthropic.claude-opus-5": {
 		"us": true,
 		"eu": true,
+		"au": true,
 	},
 	"anthropic.claude-sonnet-5": {
 		"us": true,
 		"eu": true,
+		"au": true,
 	},
 	"anthropic.claude-fable-5": {
 		"us": true,
@@ -138,14 +146,20 @@ var awsModelCanCrossRegionMap = map[string]map[string]bool{
 	"anthropic.claude-opus-5-5": {
 		"us": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-sonnet-5-5": {
 		"us": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-haiku-5-5": {
 		"us": true,
 		"eu": true,
+		"jp": true,
+		"au": true,
 	},
 	"anthropic.claude-fable-5-2": {
 		"us": true,
@@ -199,6 +213,18 @@ var awsRegionCrossModelPrefixMap = map[string]string{
 	"us": "us",
 	"eu": "eu",
 	"ap": "apac",
+	"jp": "jp",
+	"au": "au",
+}
+
+// awsRegionCountryMap names the Asia Pacific regions that a jp or au inference
+// profile covers.
+var awsRegionCountryMap = map[string]string{
+	"ap-northeast-1": "jp",
+	"ap-northeast-3": "jp",
+	"ap-southeast-2": "au",
+	"ap-southeast-4": "au",
+	"ap-southeast-6": "au",
 }
 
 var ChannelName = "aws"
