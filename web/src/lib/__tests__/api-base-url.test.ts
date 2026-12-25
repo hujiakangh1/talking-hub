@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { expect, test } from 'vitest'
 
-import { getApiBaseUrl } from '../lib/api-base-url'
+import { getApiBaseUrl } from '../api-base-url'
 
 const origin = 'https://hub.example.com'
 

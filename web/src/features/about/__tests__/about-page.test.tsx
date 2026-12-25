@@ -191,6 +191,16 @@ test('buttons follow the navigation settings', async () => {
   ).not.toBeInTheDocument()
 })
 
+test('without a configured link the docs button opens the built-in docs', async () => {
+  mockBackend({ status: { docs_link: '' } })
+  renderAbout()
+
+  await pageTitle()
+  const docs = screen.getByRole('link', { name: 'Read the docs' })
+  expect(docs).toHaveAttribute('href', '/docs')
+  expect(docs).not.toHaveAttribute('target')
+})
+
 test('contact details are shown when configured', async () => {
   mockBackend({
     status: { company_name: 'Acme Ltd.', contact_email: 'help@acme.test' },

@@ -11,6 +11,7 @@ const (
 )
 
 type GeneralSetting struct {
+	// 文档链接，留空则使用站内文档页
 	DocsLink string `json:"docs_link"`
 	// 内置关于页展示的运营方名称和联系邮箱，留空则不展示
 	CompanyName         string `json:"company_name"`
@@ -27,7 +28,6 @@ type GeneralSetting struct {
 
 // 默认配置
 var generalSetting = GeneralSetting{
-	DocsLink:                   "https://docs.newapi.pro",
 	PingIntervalEnabled:        false,
 	PingIntervalSeconds:        60,
 	QuotaDisplayType:           QuotaDisplayTypeUSD,

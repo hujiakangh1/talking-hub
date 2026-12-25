@@ -23,12 +23,13 @@ import { CopyButton } from '@/components/copy-button'
 import { buttonVariants } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { getApiBaseUrl } from '@/lib/api-base-url'
+import { resolveDocsLink } from '@/lib/docs-link'
 import { parseHeaderNavModulesFromStatus } from '@/lib/nav-modules'
 import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { getApiBaseUrl } from '../lib/api-base-url'
 import { AboutSection } from './about-section'
 import { ModelProviders } from './model-providers'
 import { OpenSourceNotice } from './open-source-notice'
@@ -50,7 +51,11 @@ export function DefaultAbout() {
     statusData !== null &&
     modules.pricing.enabled &&
     (!modules.pricing.requireAuth || user !== null)
-  const docsLink = modules.docs ? toText(statusData?.docs_link) : ''
+  const docs = resolveDocsLink(statusData?.docs_link)
+  const docsButtonClass = cn(
+    buttonVariants({ variant: 'outline' }),
+    'h-10 px-4'
+  )
   const companyName = toText(statusData?.company_name)
   const contactEmail = toText(statusData?.contact_email)
   const baseUrl = getApiBaseUrl(
@@ -74,18 +79,20 @@ export function DefaultAbout() {
               {t('Browse models')}
             </Link>
           )}
-          {docsLink && (
+          {modules.docs && docs.external && (
             <a
-              href={docsLink}
+              href={docs.href}
               target='_blank'
               rel='noopener noreferrer'
-              className={cn(
-                buttonVariants({ variant: 'outline' }),
-                'h-10 px-4'
-              )}
+              className={docsButtonClass}
             >
               {t('Read the docs')}
             </a>
+          )}
+          {modules.docs && !docs.external && (
+            <Link to={docs.href} className={docsButtonClass}>
+              {t('Read the docs')}
+            </Link>
           )}
         </div>
       </header>
