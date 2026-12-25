@@ -2,9 +2,11 @@ package controller
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting"
@@ -193,6 +196,7 @@ func modelSquareData[T any](t *testing.T, handler gin.HandlerFunc, path, userGro
 }
 
 func TestModelSquareGroupVisibility(t *testing.T) {
+	withSelfUseModeEnabled(t) // The models here have no price.
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalRatios := ratio_setting.GroupRatio2JSONString()
 	t.Cleanup(func() {
@@ -262,6 +266,7 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 }
 
 func TestModelSquareOrderFollowsSavedSetting(t *testing.T) {
+	withSelfUseModeEnabled(t) // The models here have no price.
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalOrder := *operation_setting.GetModelSquareSetting()
 	originalDataExport := common.DataExportEnabled
@@ -363,6 +368,7 @@ func decodeUserModelsResponse(t *testing.T, recorder *httptest.ResponseRecorder)
 }
 
 func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
+	withSelfUseModeEnabled(t) // The models here have no price.
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.Create(&model.User{
 		Id:       1002,
@@ -397,6 +403,7 @@ func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 }
 
 func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
+	withSelfUseModeEnabled(t) // The models here have no price.
 	originalAutoGroups := setting.AutoGroups2JsonString()
 	originalUsableGroups := setting.UserUsableGroups2JSONString()
 	originalSpecialGroups := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup.ReadAll()
@@ -444,6 +451,76 @@ func TestGetUserModelsExpandsAutoGroupsInConfiguredOrder(t *testing.T) {
 	require.Len(t, models, 3)
 	assert.ElementsMatch(t, []string{"zz-vip-model", "zz-shared-model"}, models[:2])
 	assert.Equal(t, "zz-default-model", models[2])
+}
+
+// The API model list, the playground and the model square must offer the same
+// models: those a request can be billed for. That includes names billed as
+// their base model and tasks priced only for their plugin.
+func TestModelListsOfferOnlyModelsWithAPrice(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	withTieredBillingConfig(t, map[string]string{}, map[string]string{})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.plugin_billing_expr": `{"zz-list-probe::zz-plugin-video":"u(\"seconds\") * 0.4"}`,
+	}))
+	savedRatios := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios)) })
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"zz-priced":2,"gpt-5":0.625}`))
+	_, err := jsplugin.DefaultRegistry.Register(`
+export const meta = {
+  apiVersion: 1, key: "zz-list-probe", name: "List Probe", version: "1.0.0", author: {name: "Test"},
+  models: ["zz-plugin-video", "zz-plugin-unpriced"], fetchMode: "per_task",
+  usageSchema: {seconds: {type: "number", unit: "second", description: "Video generation unit price"}}
+};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {}; }
+`, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister("zz-list-probe") })
+
+	db := setupModelListControllerTestDB(t)
+	member := model.User{Id: 1004, Username: "member", AffCode: "member", Password: "password", Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&member).Error)
+	accepting := model.User{Id: 1005, Username: "accepting", AffCode: "accepting", Password: "password", Group: "default", Status: common.UserStatusEnabled}
+	accepting.SetSetting(dto.UserSetting{AcceptUnsetRatioModel: true})
+	require.NoError(t, db.Create(&accepting).Error)
+	for _, name := range []string{"zz-priced", "gpt-5-high", "zz-plugin-video", "zz-unpriced", "zz-plugin-unpriced"} {
+		require.NoError(t, db.Create(&model.Ability{Group: "default", Model: name, ChannelId: 1, Enabled: true}).Error)
+	}
+	model.InvalidatePricingCache()
+
+	request := func(handler gin.HandlerFunc, userID int) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		ctx.Set("id", userID)
+		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+		handler(ctx)
+		return recorder
+	}
+	modelSquare := func(userID int) map[string]model.Pricing {
+		var payload struct {
+			Data []model.Pricing `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(request(GetPricing, userID).Body.Bytes(), &payload))
+		return pricingByModelName(payload.Data)
+	}
+	assertOffered := func(userID int, want ...string) {
+		t.Helper()
+		apiList := decodeListModelsResponse(t, request(func(c *gin.Context) { ListModels(c, constant.ChannelTypeOpenAI) }, userID))
+		assert.ElementsMatch(t, want, slices.Collect(maps.Keys(apiList)), "API model list")
+		assert.ElementsMatch(t, want, decodeUserModelsResponse(t, request(GetUserModels, userID)), "playground")
+		assert.ElementsMatch(t, want, slices.Collect(maps.Keys(modelSquare(userID))), "model square")
+	}
+
+	assertOffered(member.Id, "zz-priced", "gpt-5-high", "zz-plugin-video")
+	assertOffered(accepting.Id, "zz-priced", "gpt-5-high", "zz-plugin-video", "zz-unpriced", "zz-plugin-unpriced")
+	assert.Equal(t, 0.625, modelSquare(member.Id)["gpt-5-high"].ModelRatio, "an alias shows the price it is billed at")
+
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"zz-priced":2,"gpt-5":0.625,"zz-unpriced":1}`))
+	model.InvalidatePricingCache()
+	assertOffered(member.Id, "zz-priced", "gpt-5-high", "zz-plugin-video", "zz-unpriced")
 }
 
 func TestListModelsIncludesTieredBillingModel(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -39,10 +40,26 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
+// filterPricedModels leaves out models that no request can be billed for. The
+// pricing cache holds a placeholder ratio for them, not a price.
+func filterPricedModels(pricing []model.Pricing) []model.Pricing {
+	// The pricing cache is shared by all viewers.
+	filtered := make([]model.Pricing, 0, len(pricing))
+	for _, item := range pricing {
+		if helper.HasModelBillingConfig(item.ModelName) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	if !acceptsUnpricedModels(c.GetInt("id")) {
+		pricing = filterPricedModels(pricing)
+	}
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
@@ -96,7 +113,7 @@ func GetModelSquareUsage(c *gin.Context) {
 	for _, total := range totals {
 		usage[total.ModelName] = total
 	}
-	pricing := model.GetPricing()
+	pricing := filterPricedModels(model.GetPricing())
 	vendors := make(map[int]model.PricingVendor)
 	for _, vendor := range model.GetVendors() {
 		vendors[vendor.ID] = vendor

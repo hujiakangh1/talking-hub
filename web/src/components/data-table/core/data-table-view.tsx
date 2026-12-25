@@ -100,7 +100,12 @@ function UnifiedTableView<TData>({
   const tableSizing = getTableSizing(props)
 
   return (
-    <div className={props.tableContainerClassName}>
+    <div
+      className={cn(
+        showsEmptyMessage(props, rows) && '@container',
+        props.tableContainerClassName
+      )}
+    >
       <Table className={props.tableClassName} style={tableSizing.style}>
         {tableSizing.colgroup}
         <DataTableHeader
@@ -141,6 +146,7 @@ function SplitHeaderTableView<TData>({
           'min-h-0 flex-1 overflow-auto',
           '**:data-[slot=table-header]:[--table-header-bg:var(--table-header)]',
           '**:data-[slot=table-header]:bg-(--table-header-bg)',
+          showsEmptyMessage(props, rows) && '@container',
           props.splitHeaderScrollClassName,
           props.bodyContainerClassName
         )}
@@ -283,6 +289,14 @@ function renderTableBodyContent<TData>(
         })
       : renderDefaultRow(props, row, getColumnClassName)
   )
+}
+
+/** Whether {@link TableEmpty} shows, which sizes itself to a container. */
+function showsEmptyMessage<TData>(
+  props: DataTableViewProps<TData>,
+  rows: Row<TData>[]
+): boolean {
+  return !props.isLoading && rows.length === 0 && !props.emptyContent
 }
 
 function renderEmptyState<TData>(
