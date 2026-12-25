@@ -125,3 +125,33 @@ func TestConfigureTrustedProxiesRejectsInvalidConfiguration(t *testing.T) {
 		})
 	}
 }
+
+// IIS Application Request Routing appends the client's TCP port by default.
+func TestConfigureTrustedProxiesReadsForwardedAddressesWithPorts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("TRUSTED_PROXIES", "")
+	router := gin.New()
+	require.NoError(t, ConfigureTrustedProxies(router))
+	router.GET("/client-ip", func(c *gin.Context) {
+		c.String(http.StatusOK, c.ClientIP())
+	})
+
+	testCases := []struct {
+		name         string
+		remoteAddr   string
+		forwardedFor string
+		expected     string
+	}{
+		{name: "IPv4 with port", remoteAddr: "127.0.0.1:12345", forwardedFor: "203.0.113.10:51234", expected: "203.0.113.10"},
+		{name: "IPv6 with port", remoteAddr: "127.0.0.1:12345", forwardedFor: "[2001:db8::7]:51234", expected: "2001:db8::7"},
+		{name: "IPv6 without port", remoteAddr: "127.0.0.1:12345", forwardedFor: "2001:db8::7", expected: "2001:db8::7"},
+		{name: "client-supplied prefix is ignored", remoteAddr: "127.0.0.1:12345", forwardedFor: "192.0.2.99, 203.0.113.10:51234", expected: "203.0.113.10"},
+		{name: "invalid address falls back to the proxy", remoteAddr: "127.0.0.1:12345", forwardedFor: "unknown:51234", expected: "127.0.0.1"},
+		{name: "public peer cannot spoof", remoteAddr: "198.51.100.10:12345", forwardedFor: "203.0.113.10:51234", expected: "198.51.100.10"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			assert.Equal(t, testCase.expected, requestClientIP(router, testCase.remoteAddr, testCase.forwardedFor))
+		})
+	}
+}
