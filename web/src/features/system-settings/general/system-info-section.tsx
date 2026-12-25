@@ -268,7 +268,9 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                       />
                     </FormControl>
                     <FormDescription>
-                      {t('Link to your documentation site')}
+                      {t(
+                        'Link to your own documentation site. Leave empty to use the built-in docs.'
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
