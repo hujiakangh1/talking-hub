@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -158,14 +159,25 @@ func rateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gi
 	}
 }
 
+// HasBackendPathPrefix reports whether the path belongs to the backend, so an
+// unmatched request gets a JSON error instead of the dashboard page.
+func HasBackendPathPrefix(path string) bool {
+	return strings.HasPrefix(path, "/v1") || strings.HasPrefix(path, "/api") || strings.HasPrefix(path, "/assets")
+}
+
 // GlobalWebRateLimit limits dashboard pages and other fallback paths per IP.
 // Files that exist in the frontend build count against a separate static
 // limiter instead, so lazy-loaded chunks and icons do not use up the page
 // budget. The static limiter is disabled by default.
+//
+// API requests without a route (for example /v1/messages/count_tokens, which
+// coding tools send often) have the same limit in a bucket of their own.
+// Otherwise a tool would lock the browsers behind its IP out of the dashboard.
 func GlobalWebRateLimit(frontendFS static.ServeFileSystem) func(c *gin.Context) {
-	webLimit := defNext
+	webLimit, unroutedAPILimit := defNext, defNext
 	if common.GlobalWebRateLimitEnable {
 		webLimit = rateLimitFactory(common.GlobalWebRateLimitNum, common.GlobalWebRateLimitDuration, "GW")
+		unroutedAPILimit = rateLimitFactory(common.GlobalWebRateLimitNum, common.GlobalWebRateLimitDuration, "GN")
 	}
 	staticLimit := defNext
 	if common.GlobalStaticRateLimitEnable {
@@ -174,6 +186,11 @@ func GlobalWebRateLimit(frontendFS static.ServeFileSystem) func(c *gin.Context) 
 	return func(c *gin.Context) {
 		if frontendFS.Exists("/", c.Request.URL.Path) {
 			staticLimit(c)
+			return
+		}
+		isRead := c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead
+		if !isRead || HasBackendPathPrefix(c.Request.URL.Path) {
+			unroutedAPILimit(c)
 			return
 		}
 		webLimit(c)
