@@ -56,6 +56,8 @@ const _systemInfoSchema = z.object({
   HomePageContent: z.string().optional(),
   general_setting: z.object({
     docs_link: z.string(),
+    company_name: z.string(),
+    contact_email: z.string(),
   }),
   legal: z.object({
     user_agreement: z.string().optional(),
@@ -88,6 +90,10 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     HomePageContent: normalizeValue(defaultValues.HomePageContent),
     general_setting: {
       docs_link: normalizeValue(defaultValues.general_setting?.docs_link),
+      company_name: normalizeValue(defaultValues.general_setting?.company_name),
+      contact_email: normalizeValue(
+        defaultValues.general_setting?.contact_email
+      ),
     },
     legal: {
       user_agreement: normalizeValue(defaultValues.legal?.user_agreement),
@@ -112,6 +118,15 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     HomePageContent: z.string().optional(),
     general_setting: z.object({
       docs_link: z.string(),
+      company_name: z.string(),
+      contact_email: z
+        .string()
+        .trim()
+        .pipe(
+          z
+            .email({ error: () => t('Please enter a valid email address') })
+            .or(z.literal(''))
+        ),
     }),
     legal: z.object({
       user_agreement: z.string().optional(),
@@ -132,6 +147,12 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
           let v = normalizeValue(value)
           if (key === 'ServerAddress' || key === 'TaskPublicAddress') {
             v = v.replace(/\/+$/, '')
+          }
+          if (
+            key === 'general_setting.company_name' ||
+            key === 'general_setting.contact_email'
+          ) {
+            v = v.trim()
           }
           await updateOption.mutateAsync({
             key,
@@ -295,6 +316,47 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                     <FormDescription>
                       {t(
                         'Supports HTML markup or iframe embedding. Enter HTML code directly, or provide a complete URL to automatically embed it as an iframe.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='general_setting.company_name'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Company name')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder={t('Your company or team name')}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Shown in the contact section of the built-in About page. Leave empty to hide it.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='general_setting.contact_email'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Contact email')}</FormLabel>
+                    <FormControl>
+                      <Input placeholder='support@example.com' {...field} />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Shown in the contact section of the built-in About page. Leave empty to hide it.'
                       )}
                     </FormDescription>
                     <FormMessage />

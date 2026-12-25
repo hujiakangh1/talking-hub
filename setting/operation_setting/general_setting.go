@@ -11,7 +11,10 @@ const (
 )
 
 type GeneralSetting struct {
-	DocsLink            string `json:"docs_link"`
+	DocsLink string `json:"docs_link"`
+	// 内置关于页展示的运营方名称和联系邮箱，留空则不展示
+	CompanyName         string `json:"company_name"`
+	ContactEmail        string `json:"contact_email"`
 	PingIntervalEnabled bool   `json:"ping_interval_enabled"`
 	PingIntervalSeconds int    `json:"ping_interval_seconds"`
 	// 当前站点额度展示类型：USD / CNY / TOKENS

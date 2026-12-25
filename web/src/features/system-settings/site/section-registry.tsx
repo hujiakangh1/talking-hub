@@ -45,6 +45,8 @@ const SITE_SECTIONS = [
           TaskPublicAddress: settings.TaskPublicAddress,
           general_setting: {
             docs_link: settings['general_setting.docs_link'],
+            company_name: settings['general_setting.company_name'],
+            contact_email: settings['general_setting.contact_email'],
           },
           legal: {
             user_agreement: settings['legal.user_agreement'],
