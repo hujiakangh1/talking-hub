@@ -289,4 +289,31 @@ func TestGlobalWebRateLimitCountsFrontendFilesInStaticBucket(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "1", webCount)
 	})
+
+	t.Run("API requests without a route use their own bucket", func(t *testing.T) {
+		redisServer, _ := useRateLimitMiniRedis(t)
+		common.GlobalStaticRateLimitEnable = false
+		router := gin.New()
+		require.NoError(t, router.SetTrustedProxies(nil))
+		router.NoRoute(GlobalWebRateLimit(frontendFS), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		perform := func(method, target string) int {
+			request := httptest.NewRequest(method, target, nil)
+			request.RemoteAddr = remoteAddr
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+			return recorder.Code
+		}
+
+		assert.Equal(t, http.StatusNoContent, perform(http.MethodPost, "/v1/messages/count_tokens?beta=true"))
+		assert.Equal(t, http.StatusNoContent, perform(http.MethodPost, "/chat/completions"))
+		assert.Equal(t, http.StatusTooManyRequests, perform(http.MethodGet, "/api/missing"))
+		assert.Equal(t, http.StatusNoContent, perform(http.MethodGet, "/dashboard/models"))
+
+		apiCount, err := redisServer.Get(redisIPRateLimitKey("GN", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "3", apiCount)
+		webCount, err := redisServer.Get(redisIPRateLimitKey("GW", clientIP))
+		require.NoError(t, err)
+		assert.Equal(t, "1", webCount)
+	})
 }
