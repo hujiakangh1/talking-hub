@@ -16,8 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { AxiosError, AxiosHeaders } from 'axios'
 import i18next from 'i18next'
 import { describe, expect, test } from 'vitest'
+
+import { resources } from '@/i18n/config'
 
 import {
   getServerErrorMessage,
@@ -117,5 +120,58 @@ describe('server error message mapping', () => {
     } finally {
       await i18next.changeLanguage('en')
     }
+  })
+
+  test.each([
+    ['en', '45', 'Too many requests. Please try again in 45 seconds.'],
+    ['en', '61', 'Too many requests. Please try again in 2 minutes.'],
+    ['zhCN', '1200', '请求过于频繁，请20分钟后再试。'],
+    ['zhTW', '1200', '請求過於頻繁，請20 分鐘後再試。'],
+    ['fr', '1200', 'Trop de requêtes. Veuillez réessayer dans 20 minutes.'],
+    ['ru', '1200', 'Слишком много запросов. Повторите попытку через 20 минут.'],
+    ['ja', '1200', 'リクエストが多すぎます。20 分後にもう一度お試しください。'],
+    ['vi', '1200', 'Quá nhiều yêu cầu. Vui lòng thử lại sau 20 phút nữa.'],
+    ['en', undefined, 'Too many requests. Please try again later.'],
+    [
+      'en',
+      'Fri, 25 Dec 2026 00:00:00 GMT',
+      'Too many requests. Please try again later.',
+    ],
+  ])(
+    'tells a rate limited %s reader when to try again (Retry-After: %s)',
+    async (language, retryAfter, expected) => {
+      for (const [code, bundle] of Object.entries(resources)) {
+        i18next.addResourceBundle(code, 'translation', bundle.translation)
+      }
+      await i18next.changeLanguage(language)
+      try {
+        const error = new AxiosError(
+          'Request failed with status code 429',
+          'ERR_BAD_REQUEST',
+          undefined,
+          undefined,
+          {
+            data: '',
+            status: 429,
+            statusText: 'Too Many Requests',
+            headers: retryAfter ? { 'retry-after': retryAfter } : {},
+            config: { headers: new AxiosHeaders() },
+          }
+        )
+        expect(getServerErrorMessage(error)).toBe(expected)
+      } finally {
+        await i18next.changeLanguage('en')
+      }
+    }
+  )
+
+  test('keeps the reason the server gives with a 429', () => {
+    expect(
+      getServerErrorMessage({
+        isAxiosError: true,
+        message: 'Request failed with status code 429',
+        response: { status: 429, data: { message: 'Daily limit reached' } },
+      })
+    ).toBe('Daily limit reached')
   })
 })

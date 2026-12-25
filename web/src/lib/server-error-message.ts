@@ -17,8 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { isCancelledError } from '@tanstack/react-query'
-import { isCancel } from 'axios'
+import { AxiosHeaders, isCancel, type RawAxiosHeaders } from 'axios'
 import i18next from 'i18next'
+
+import { toIntlLocale } from '@/i18n/languages'
+import { formatTimestampRelative } from '@/lib/format'
 
 export const safeServerErrorMessage = Symbol('safeServerErrorMessage')
 
@@ -132,6 +135,33 @@ export function getServerErrorStatus(value: unknown): number | undefined {
   return undefined
 }
 
+/** Explain a 429 that carries no reason, with the wait the server announced. */
+function getRateLimitMessage(
+  sources: Record<string | symbol, unknown>[]
+): string {
+  let seconds = Number.NaN
+  for (const source of sources) {
+    if (!isRecord(source.response)) continue
+    const headers = AxiosHeaders.from(
+      source.response.headers as RawAxiosHeaders
+    )
+    seconds = Number(headers.get('retry-after') || Number.NaN)
+    break
+  }
+  if (!(seconds > 0)) {
+    return i18next.t('Too many requests. Please try again later.')
+  }
+  // Round up to whole minutes, so the reader does not come back too early.
+  const wait = seconds < 60 ? seconds : Math.ceil(seconds / 60) * 60
+  return i18next.t('Too many requests. Please try again {{when}}.', {
+    when: formatTimestampRelative(
+      Date.now() + wait * 1000,
+      'milliseconds',
+      toIntlLocale(i18next.resolvedLanguage || i18next.language)
+    ),
+  })
+}
+
 export function isServerErrorCancelled(value: unknown): boolean {
   return getServerErrorSources(value).some(
     (source) =>
@@ -219,6 +249,7 @@ export function getServerErrorMessage(
   const status = getServerErrorStatus(value)
   if (status === 304) return i18next.t('Content not modified!')
   if (status === 204) return i18next.t('Content not found.')
+  if (status === 429) return getRateLimitMessage(sources)
   for (const source of sources) {
     const message = messageText(source.message)
     if (message) return message

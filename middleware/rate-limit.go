@@ -129,15 +129,13 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
 	key := mark + c.ClientIP()
 	if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
-		writeRateLimited(c, duration)
+		writeRateLimited(c, inMemoryRateLimiter.RetryAfter(key, duration))
 		return
 	}
 }
 
 // writeRateLimited rejects the request with 429 and a Retry-After hint so
 // clients can back off instead of treating the rejection as a fatal error.
-// The in-memory limiter cannot report the remaining window, so callers
-// without a TTL pass the full window duration as a conservative upper bound.
 func writeRateLimited(c *gin.Context, retryAfterSeconds int64) {
 	if retryAfterSeconds > 0 {
 		c.Header("Retry-After", strconv.FormatInt(retryAfterSeconds, 10))
@@ -211,6 +209,27 @@ func CriticalRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
+// SessionRefreshRateLimit limits session refreshes per IP. The dashboard
+// refreshes once for every page it loads, so the page limit applies, in a
+// bucket of its own. Sharing the CriticalRateLimit bucket would sign users out
+// after 20 page loads and block their next sign-in. A refresh token is a long
+// random secret, so it needs no password-guessing limit.
+func SessionRefreshRateLimit() func(c *gin.Context) {
+	if common.GlobalWebRateLimitEnable {
+		return rateLimitFactory(common.GlobalWebRateLimitNum, common.GlobalWebRateLimitDuration, "RT")
+	}
+	return defNext
+}
+
+// APIKeyQueryRateLimit limits the usage and log queries made with an API key.
+// Tools poll them, so they do not count as sign-in attempts of their IP.
+func APIKeyQueryRateLimit() func(c *gin.Context) {
+	if common.CriticalRateLimitEnable {
+		return rateLimitFactory(common.CriticalRateLimitNum, common.CriticalRateLimitDuration, "KQ")
+	}
+	return defNext
+}
+
 func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	if !common.CriticalRateLimitEnable {
 		return defNext
@@ -256,7 +275,7 @@ func userRateLimitFactory(maxRequestNum int, duration int64, mark string) func(c
 		}
 		key := fmt.Sprintf("%s:user:%d", mark, userID)
 		if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
-			writeRateLimited(c, duration)
+			writeRateLimited(c, inMemoryRateLimiter.RetryAfter(key, duration))
 			return
 		}
 	}

@@ -20,7 +20,13 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
+import { SessionCheckError } from '@/lib/require-sign-in'
+import {
+  getServerErrorMessage,
+  getServerErrorStatus,
+} from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 const FEEDBACK_URL = 'https://github.com/QuantumNous/new-api/issues'
@@ -45,7 +51,7 @@ export function GeneralError({
 }: GeneralErrorProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { history } = useRouter()
+  const router = useRouter()
   useEffect(() => {
     if (
       !(error instanceof Error) ||
@@ -67,6 +73,26 @@ export function GeneralError({
     }
     window.location.reload()
   }, [error])
+
+  if (error instanceof SessionCheckError) {
+    return (
+      <div
+        className={cn('flex h-svh items-center justify-center px-4', className)}
+      >
+        <ErrorState
+          title={t('Unable to check your sign-in')}
+          description={
+            getServerErrorStatus(error) === 429
+              ? getServerErrorMessage(error)
+              : t(
+                  'The service is temporarily unavailable. You have not been signed out. Please try again in a moment.'
+                )
+          }
+          onRetry={() => void router.invalidate()}
+        />
+      </div>
+    )
+  }
 
   const status = getHttpStatus(error)
   const isRateLimited = status === 429
@@ -94,7 +120,7 @@ export function GeneralError({
         )}
         {!minimal && (
           <div className='mt-6 flex flex-wrap justify-center gap-4'>
-            <Button variant='outline' onClick={() => history.go(-1)}>
+            <Button variant='outline' onClick={() => router.history.go(-1)}>
               {t('Go Back')}
             </Button>
             <Button
