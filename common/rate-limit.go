@@ -165,6 +165,19 @@ func (l *InMemoryRateLimiter) Request(key string, maxRequestNum int, duration in
 	return allowed
 }
 
+// RetryAfter returns how many seconds pass until the key's oldest accepted
+// request leaves the window, which is when a rejected client can try again.
+func (l *InMemoryRateLimiter) RetryAfter(key string, duration int64) int64 {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+
+	entry, ok := l.store[key]
+	if !ok || entry.requests.head == nil {
+		return duration
+	}
+	return max(entry.requests.head.timestamp+duration-time.Now().Unix(), 1)
+}
+
 // RateLimitReservation counts an active request towards admission until its
 // outcome is known. Failed requests release the slot without consuming quota.
 type RateLimitReservation struct {

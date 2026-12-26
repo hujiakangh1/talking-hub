@@ -66,6 +66,21 @@ func TestInMemoryRateLimiterKeepsNonExpiredRequests(t *testing.T) {
 	assert.NotNil(t, queue.tail)
 }
 
+func TestInMemoryRateLimiterReportsWhenTheNextRequestFits(t *testing.T) {
+	var limiter InMemoryRateLimiter
+	limiter.Init(0)
+	assert.EqualValues(t, 60, limiter.RetryAfter("unknown", 60))
+
+	require.True(t, limiter.Request("client", 2, 60))
+	require.True(t, limiter.Request("client", 2, 60))
+	require.False(t, limiter.Request("client", 2, 60))
+	limiter.store["client"].requests.head.timestamp -= 45
+	assert.InDelta(t, 15, limiter.RetryAfter("client", 60), 1)
+
+	limiter.store["client"].requests.head.timestamp -= 45
+	assert.EqualValues(t, 1, limiter.RetryAfter("client", 60))
+}
+
 func TestInMemoryRateLimiterEvictsOnlyExpiredLRUTail(t *testing.T) {
 	var limiter InMemoryRateLimiter
 	limiter.Init(0)

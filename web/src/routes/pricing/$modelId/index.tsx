@@ -21,7 +21,7 @@ import z from 'zod'
 
 import { ModelDetails } from '@/features/pricing/components/model-details'
 import { getModuleAccessForGuard } from '@/lib/nav-modules'
-import { useAuthStore } from '@/stores/auth-store'
+import { requireSignIn } from '@/lib/require-sign-in'
 
 const modelDetailsSearchSchema = z.object({
   search: z.string().optional(),
@@ -44,13 +44,7 @@ export const Route = createFileRoute('/pricing/$modelId/')({
       throw redirect({ to: '/' })
     }
     if (access.requireAuth) {
-      const { auth } = useAuthStore.getState()
-      if (!auth.user) {
-        throw redirect({
-          to: '/sign-in',
-          search: { redirect: location.href },
-        })
-      }
+      await requireSignIn(location.href)
     }
   },
   component: ModelDetails,

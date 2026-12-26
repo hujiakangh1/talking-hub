@@ -21,7 +21,7 @@ import z from 'zod'
 
 import { Rankings } from '@/features/rankings'
 import { getModuleAccessForGuard } from '@/lib/nav-modules'
-import { useAuthStore } from '@/stores/auth-store'
+import { requireSignIn } from '@/lib/require-sign-in'
 
 const rankingsSearchSchema = z.object({
   period: z
@@ -41,13 +41,7 @@ export const Route = createFileRoute('/rankings/')({
       throw redirect({ to: '/' })
     }
     if (access.requireAuth) {
-      const { auth } = useAuthStore.getState()
-      if (!auth.user) {
-        throw redirect({
-          to: '/sign-in',
-          search: { redirect: location.href },
-        })
-      }
+      await requireSignIn(location.href)
     }
   },
   component: Rankings,
