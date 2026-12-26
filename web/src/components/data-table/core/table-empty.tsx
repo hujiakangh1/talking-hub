@@ -56,7 +56,9 @@ interface TableEmptyProps {
 
 /**
  * Generic table empty state component
- * Displays a centered empty state message when table has no data
+ * Displays a centered empty state message when table has no data. The message
+ * is as wide as the scroll area, its nearest size container, and sticks to it,
+ * so it stays in view when the table is wider.
  */
 export function TableEmpty({
   colSpan,
@@ -72,7 +74,7 @@ export function TableEmpty({
   return (
     <TableRow>
       <TableCell colSpan={colSpan} className='h-[400px] p-0'>
-        <Empty>
+        <Empty className='sticky left-0 w-[100cqw]'>
           <EmptyHeader>
             <EmptyMedia variant='icon'>
               {icon || <Database className='size-6' />}

@@ -230,17 +230,21 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 	}, nil
 }
 
-func ListModels(c *gin.Context, modelType int) {
-	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
-	if !acceptUnsetRatioModel {
-		userId := c.GetInt("id")
-		if userId > 0 {
-			userSettings, _ := model.GetUserSetting(userId, false)
-			if userSettings.AcceptUnsetRatioModel {
-				acceptUnsetRatioModel = true
-			}
-		}
+// acceptsUnpricedModels reports whether requests of the user are served for
+// models without a price.
+func acceptsUnpricedModels(userID int) bool {
+	if operation_setting.SelfUseModeEnabled {
+		return true
 	}
+	if userID <= 0 {
+		return false
+	}
+	settings, _ := model.GetUserSetting(userID, false)
+	return settings.AcceptUnsetRatioModel
+}
+
+func ListModels(c *gin.Context, modelType int) {
+	acceptUnsetRatioModel := acceptsUnpricedModels(c.GetInt("id"))
 
 	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
